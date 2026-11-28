@@ -67,3 +67,30 @@
 - zashboard fork 上游演进冲突：`ui/UPSTREAM.md` 记录基线，同步是手动 merge，冲突面只在新页面目录。
 - 旧包在装用户的迁移：replaces 链已覆盖 sing-box-panel/dracpanel/dracula-panel-for-sing-box；panel.json/token 由 install 脚本迁移。
 - React UI 报废风险：git 历史完整保留在改名后的仓库里，可随时回溯。
+
+## 对齐 Open-Box 的补充清单（2026-11-28 图像核对后）
+
+> 参照物：liandu2024/Open-Box（2926 stars，闭源自有面板，README/LICENSE 声明其 UI 基于 zashboard MIT 代码 + sing-box 内核，与 emobox 同构）。11 张面板截图已核（/tmp/openbox-survey/）。只借鉴功能与版式，不接触其闭源实现。
+
+### 事实核对（看图结论）
+
+- 信息架构：Open-Box 侧边栏保持 zashboard 原六页（概览/代理/连接/日志/规则/设置）不动，全部管理功能收进「设置」页的二级 tab（面板设置/订阅管理/节点管理/目标分流/终端分流/链式代理/共享网络/DNS 设置/后端设置，最多 9 个）。emobox 现在把 5 个面板页平铺进侧边栏，应改为同样的「设置页二级 tab」模式。
+- 侧边栏底部实时卡：上传/下载速率 sparkline（带图例）+ 连接/内存/流量/运行时长 + 播放/停止/刷新按钮；logo 下有版本徽章（v0.1.85 | 日期）。
+- 概览页四块：站点测速卡（favicon + 柱状走势 + 大字 ms + 自动测速开关）、六格指标条、四个面积图（进站/出站速率、内存、连接数，带暂停）、域名过滤区（平均解析耗时 / DNS 查询量 / 已拦截数与占比 / 被拦截域名排行，24 小时段）+ 流量洞察（按月切换、直连流量统计开关）。
+- 代理页三页签：策略(16) / 节点(19) / 订阅(10) + 多关键词搜索；策略卡片带 favicon、「域名穿透」链路徽章（出口 → 组 → 节点完整链）、成员健康点阵、延时徽章。
+- 规则页路由测试双栏：左「规则路由（按前提推算）」五步时间线（发起访问 → DNS 解析 → 业务入口 → 规则匹配(第 N 条/站点集/匹配方式) → 最终出口），右「真实路由（访问成功）」同结构带实测（HTTP 200、耗时、连接记录、进入内核端口、FakeIP 解析）；顶部域名搜索框 + 测试站点图标 + 模拟终端/内核诊断切换。
+- 订阅管理：卡片 = 拖拽排序 + (n/n) 节点数 + 更新时间 + 测速/更新/编辑/删除 + 节点 chips（协议/udp + 绿色延迟数）+ 健康状态点；编辑弹窗含「内网/本地地址会被拒绝、不校验自签证书」提示文案。
+- 节点管理：直连(内置) + 区域成对的 自动择优(url-test)/手动选择(select)，行内显示动态组·节点数·检测间隔·容差，行操作 启停/编辑/删除。
+- 目标分流：站点集卡片（图标 + 规则摘要一行），编辑弹窗（图标选择 + 排序缩放 + 规则行：类型下拉/值下拉/明细条数/删除 + 导入规则 + 添加规则）。
+- 链式代理：编辑弹窗 = 名称 + 节点（链接/字段双模式：协议+host+port+账密）+ 上游节点组选择 + 测速（延时/出口 IP/AS 号/地理位置）。
+- 后端设置：版本卡（面板版本 + 内核版本 + GeoSite/GeoIP 份数与数据日期）+ 内核/面板运行徽章 + 开机自启 + 启停重启 + 更新通道 + 订阅和节点站点直连开关 + 屏蔽 QUIC 开关（带解释文案）+ 进内核前放行端口（黑/白名单）。
+- 移动端：底栏六项 + 概览单列卡片流（zashboard 原生行为，emobox 的 PANEL_ROUTE_NAMES dock 过滤与此一致）。
+- 配色：Open-Box 默认暖奶油浅色主题（橙绿点缀、大圆角、渐变背景），非 Dracula；emobox 多主题能力已覆盖此类 palette 的扩展空间。
+
+### 补充任务（按层）
+
+P0 文档/图像：docs/pic 截图 7-9 张（对应 emobox 各页）+ README 功能表/安装/token 获取与重置节 + 侧边栏版本徽章。
+P0 纯 UI（后端数据已备）：概览聚合（eBPF 策略 + probe + 订阅 userinfo + service 卡）；历史页 per-outbound 分解（points.out 已在发，echarts 已是依赖）；订阅页二维码/复制/启停（加 uqr）；设置页二级 tab 改造（侧边栏收回 6 项）。
+P1 后端小增量 + UI：路由测试页（POST /api/route-test：jsonx 模拟 route.rules/dns.rules 命中链 + mixed 真实请求 + clash /connections 抓 chains；第 3 步业务入口改为 eBPF 入站捕获说明，不做 LAN 虚拟终端）；后端设置页（eBPF 入站参数 dns_mode/data_plane/ipv6/bypass_private_address、屏蔽 QUIC route rule 开关、mixed 端口，全走 ApplyFn 管线）；DNS 页可编辑（GET/POST /api/dns）；导出/导入整包（GET /api/backup-export、POST /api/backup-import）；订阅节点 chips 预览（复用 /api/nodes/parse）。
+P2 大工程：节点组管理（url-test/select/故障转移 + 动态组关键词 OR/AND，写 config）；链式代理（detour 前置 + 出口 IP/AS/归属，复用 geoip 包）；目标分流规则编辑器（route.rules 可视化，站点集/规则集导入预览）。
+明确不搬：dnsmasq 接管、LuCI 兜底页、终端分流按 MAC、旁路由/nftables 入口旁路、虚拟终端网桥（emobox 等价物 = eBPF 入站 per-app uid，已实现）、mihomo 双核、面板内自更新（emobox 升级走 pacman）、客户端 App 配对。
