@@ -373,17 +373,30 @@ func (h *Handler) handleRouteTest(w http.ResponseWriter, r *http.Request) {
 			if rules, ok := dns.Get("rules"); ok {
 				if arr, ok := rules.([]jsonx.Value); ok {
 					for index, item := range arr {
-						if rule, ok := item.(*jsonx.OrderMap); ok {
-							if matched, why := domainMatches(host, rule); matched {
-								dnsServer = fmt.Sprintf("%v", mustGet(rule, "server"))
-								dnsDetail = fmt.Sprintf("dns.rules 第 %d 条：%s", index+1, why)
-								break
-							}
-							if ruleSet := valueStrings(mustGet(rule, "rule_set")); len(ruleSet) > 0 && !ruleHasCondition(rule, "domain", "domain_suffix", "domain_keyword", "domain_regex") {
-								dnsServer = fmt.Sprintf("%v", mustGet(rule, "server"))
-								dnsDetail = fmt.Sprintf("dns.rules 第 %d 条：rule_set %s（运行时数据）", index+1, strings.Join(ruleSet, ", "))
-								break
-							}
+						rule, ok := item.(*jsonx.OrderMap)
+						if !ok {
+							continue
+						}
+						// A reject/predefined action answers the query itself and
+						// has no server field; keep walking instead of reporting
+						// a nil resolver.
+						action := fmt.Sprintf("%v", mustGet(rule, "action"))
+						hasServer := false
+						if _, ok := rule.Get("server"); ok {
+							hasServer = true
+						}
+						if action != "" && action != "route" && action != "<nil>" && !hasServer {
+							continue
+						}
+						if matched, why := domainMatches(host, rule); matched {
+							dnsServer = fmt.Sprintf("%v", mustGet(rule, "server"))
+							dnsDetail = fmt.Sprintf("dns.rules 第 %d 条：%s", index+1, why)
+							break
+						}
+						if ruleSet := valueStrings(mustGet(rule, "rule_set")); len(ruleSet) > 0 && !ruleHasCondition(rule, "domain", "domain_suffix", "domain_keyword", "domain_regex") {
+							dnsServer = fmt.Sprintf("%v", mustGet(rule, "server"))
+							dnsDetail = fmt.Sprintf("dns.rules 第 %d 条：rule_set %s（运行时数据）", index+1, strings.Join(ruleSet, ", "))
+							break
 						}
 					}
 				}
@@ -510,10 +523,10 @@ func (h *Handler) handleRouteTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, r, 200, routeTestResult(steps, matched, chain, real))
+	writeJSON(w, r, 200, routeTestResult(steps, matched, stringsToAny(chain), real))
 }
 
-func routeTestResult(steps []jsonx.Value, outbound string, chain []string, real *jsonx.OrderMap) *jsonx.OrderMap {
+func routeTestResult(steps []jsonx.Value, outbound string, chain []jsonx.Value, real *jsonx.OrderMap) *jsonx.OrderMap {
 	out := okEnvelope()
 	out.Set("steps", steps)
 	out.Set("outbound", outbound)
@@ -553,31 +566,57 @@ func (h *Handler) resolveChain(tag string, cfg *jsonx.OrderMap) []string {
 	if proxies == nil {
 		return chain
 	}
-	proxyMap, ok := mustGet(proxies, "proxies").(*jsonx.OrderMap)
-	if !ok {
-		return chain
+	// Proxies() returns {groups: [{name, type, now, ...}], nodes: [...]}, not
+	// the raw clash map; build name -> (type, now) from the group list.
+	type groupInfo struct{ typ, now string }
+	groups := map[string]groupInfo{}
+	if groupValues, ok := mustGet(proxies, "groups").([]jsonx.Value); ok {
+		for _, item := range groupValues {
+			entry, ok := item.(*jsonx.OrderMap)
+			if !ok {
+				continue
+			}
+			name := fmt.Sprintf("%v", mustGet(entry, "name"))
+			groups[name] = groupInfo{
+				typ: strings.ToLower(fmt.Sprintf("%v", mustGet(entry, "type"))),
+				now: fmt.Sprintf("%v", mustGet(entry, "now")),
+			}
+		}
 	}
 	current := tag
 	seen := map[string]bool{current: true}
 	for depth := 0; depth < 8; depth++ {
-		entry, ok := mustGet(proxyMap, current).(*jsonx.OrderMap)
-		if !ok {
+		info, ok := groups[current]
+		if !ok || (info.typ != "selector" && info.typ != "urltest") {
 			break
 		}
-		proxyType := fmt.Sprintf("%v", mustGet(entry, "type"))
-		if proxyType != "selector" && proxyType != "urltest" {
+		if info.now == "" || info.now == "<nil>" || seen[info.now] {
 			break
 		}
-		now := fmt.Sprintf("%v", mustGet(entry, "now"))
-		if now == "" || seen[now] {
-			break
-		}
-		seen[now] = true
-		chain = append(chain, now)
-		current = now
+		seen[info.now] = true
+		chain = append(chain, info.now)
+		current = info.now
 	}
 	return chain
 }
+
+// ---- GET /api/subscriptions/{id}/nodes --------------------------------------------
+
+func (h *Handler) handleSubNodes(w http.ResponseWriter, r *http.Request) {
+	list, found := h.Deps.Subs.SubNodes(r.PathValue("id"))
+	if !found {
+		writeJSON(w, r, 404, errMap("找不到订阅"))
+		return
+	}
+	if list == nil {
+		list = []jsonx.Value{}
+	}
+	out := okEnvelope()
+	out.Set("nodes", list)
+	writeJSON(w, r, 200, out)
+}
+
+// httpProbe kept as a seam for future method/body options.
 
 func (h *Handler) findTestConnection(host string) *jsonx.OrderMap {
 	connections := h.Deps.Clash.Connections()
@@ -603,21 +642,3 @@ func (h *Handler) findTestConnection(host string) *jsonx.OrderMap {
 	}
 	return found
 }
-
-// ---- GET /api/subscriptions/{id}/nodes --------------------------------------------
-
-func (h *Handler) handleSubNodes(w http.ResponseWriter, r *http.Request) {
-	list, found := h.Deps.Subs.SubNodes(r.PathValue("id"))
-	if !found {
-		writeJSON(w, r, 404, errMap("找不到订阅"))
-		return
-	}
-	if list == nil {
-		list = []jsonx.Value{}
-	}
-	out := okEnvelope()
-	out.Set("nodes", list)
-	writeJSON(w, r, 200, out)
-}
-
-// httpProbe kept as a seam for future method/body options.

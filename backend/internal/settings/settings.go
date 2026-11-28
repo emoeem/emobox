@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"fmt"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -99,6 +100,13 @@ func Load(path string, dryRun bool) (*Settings, error) {
 	// emobox 默认读取 /etc/emobox/panel.json（emobox.install 负责把旧路径迁过来）。
 	if path == "" {
 		path = "/etc/emobox/panel.json"
+	}
+	// 显式传入的配置文件不存在时必须 fail fast：静默回落默认值会让面板拿着
+	// /var/lib/emobox 下的随机令牌启动，看起来"正常运行"却拒绝一切已知令牌。
+	if path != "/etc/emobox/panel.json" {
+		if _, err := os.Stat(path); err != nil {
+			return nil, fmt.Errorf("配置文件不存在: %s", path)
+		}
 	}
 	explicitStateDir := false
 	if path != "" {
