@@ -1,9 +1,14 @@
 import {
   ArrowsRightLeftIcon,
+  ChartBarIcon,
   Cog6ToothIcon,
+  CommandLineIcon,
   CubeTransparentIcon,
   DocumentTextIcon,
+  FingerPrintIcon,
   GlobeAltIcon,
+  RssIcon,
+  ServerStackIcon,
   Squares2X2Icon,
   SwatchIcon,
 } from '@heroicons/vue/24/outline'
@@ -252,7 +257,22 @@ export enum ROUTE_NAME {
   rules = 'rules',
   settings = 'settings',
   setup = 'setup',
+  panelSubscriptions = 'panel-subscriptions',
+  panelPolicy = 'panel-policy',
+  panelService = 'panel-service',
+  panelHistory = 'panel-history',
+  panelDns = 'panel-dns',
 }
+
+// Panel pages are desktop-sidebar only: the mobile dock holds the six clash
+// pages and the panel group stays reachable through the sidebar.
+export const PANEL_ROUTE_NAMES: ROUTE_NAME[] = [
+  ROUTE_NAME.panelSubscriptions,
+  ROUTE_NAME.panelPolicy,
+  ROUTE_NAME.panelService,
+  ROUTE_NAME.panelHistory,
+  ROUTE_NAME.panelDns,
+]
 
 export const ROUTE_ICON_MAP = {
   [ROUTE_NAME.overview]: Squares2X2Icon,
@@ -262,6 +282,11 @@ export const ROUTE_ICON_MAP = {
   [ROUTE_NAME.logs]: DocumentTextIcon,
   [ROUTE_NAME.settings]: Cog6ToothIcon,
   [ROUTE_NAME.setup]: CubeTransparentIcon,
+  [ROUTE_NAME.panelSubscriptions]: RssIcon,
+  [ROUTE_NAME.panelPolicy]: FingerPrintIcon,
+  [ROUTE_NAME.panelService]: ServerStackIcon,
+  [ROUTE_NAME.panelHistory]: ChartBarIcon,
+  [ROUTE_NAME.panelDns]: CommandLineIcon,
 }
 
 export enum TABLE_SIZE {

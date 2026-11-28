@@ -12,6 +12,11 @@ import ProxiesPage from '@/views/ProxiesPage.vue'
 import RulesPage from '@/views/RulesPage.vue'
 import SettingsPage from '@/views/SettingsPage.vue'
 import SetupPage from '@/views/SetupPage.vue'
+import PanelDnsPage from '@/views/panel/PanelDnsPage.vue'
+import PanelHistoryPage from '@/views/panel/PanelHistoryPage.vue'
+import PanelPolicyPage from '@/views/panel/PanelPolicyPage.vue'
+import PanelServicePage from '@/views/panel/PanelServicePage.vue'
+import PanelSubscriptionsPage from '@/views/panel/PanelSubscriptionsPage.vue'
 import { useTitle } from '@vueuse/core'
 import { watch } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -47,6 +52,31 @@ const childrenRouter = [
     name: ROUTE_NAME.settings,
     component: SettingsPage,
   },
+  {
+    path: 'panel/subscriptions',
+    name: ROUTE_NAME.panelSubscriptions,
+    component: PanelSubscriptionsPage,
+  },
+  {
+    path: 'panel/policy',
+    name: ROUTE_NAME.panelPolicy,
+    component: PanelPolicyPage,
+  },
+  {
+    path: 'panel/service',
+    name: ROUTE_NAME.panelService,
+    component: PanelServicePage,
+  },
+  {
+    path: 'panel/history',
+    name: ROUTE_NAME.panelHistory,
+    component: PanelHistoryPage,
+  },
+  {
+    path: 'panel/dns',
+    name: ROUTE_NAME.panelDns,
+    component: PanelDnsPage,
+  },
 ]
 
 const router = createRouter({
@@ -70,12 +100,12 @@ const router = createRouter({
   ],
 })
 
-const title = useTitle('zashboard')
+const title = useTitle('emobox')
 const setTitleByName = (name: string | symbol | undefined) => {
   if (typeof name === 'string' && activeBackend.value) {
     title.value = `${getLabelFromBackend(activeBackend.value)} | ${i18n.global.t(name)}`
   } else {
-    title.value = 'zashboard'
+    title.value = 'emobox'
   }
 }
 

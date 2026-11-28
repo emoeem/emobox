@@ -1,0 +1,2 @@
+backend/internal/httpapi/embed_ui/ui/*
+!backend/internal/httpapi/embed_ui/ui/index.html

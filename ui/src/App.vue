@@ -12,6 +12,8 @@ import UpgradeCoreModal from './components/settings/backend/UpgradeCoreModal.vue
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useOverscrollLock } from './composables/use-overscroll-lock'
 import { useThemeColor } from './composables/use-theme-color'
+import { bootstrapPanelSession } from './assembly/panel'
+import PanelGate from './components/panel/PanelGate.vue'
 import {
   showDaeConfigModal,
   showUpdateConfigModal,
@@ -104,6 +106,10 @@ const autoSwitchToURLBackendIfExists = () => {
 autoSwitchToURLBackendIfExists()
 
 onMounted(async () => {
+  // Panel session first: it verifies the token, seeds the clash backend from
+  // /api/state on first run and applies the advisory default_theme.
+  await bootstrapPanelSession()
+
   if (autoImportSettings.value) {
     await importSettingsFromUrl()
   }
@@ -137,6 +143,7 @@ useKeyboard()
       class="status-bar-tint"
     />
     <RouterView />
+    <PanelGate />
     <BackendSwitchToast />
     <BackendConnectionError />
     <BackendManager />
