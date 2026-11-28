@@ -5,21 +5,26 @@ import (
 	"io/fs"
 )
 
-// embed_ui/ui is staged at build time: `make ui` copies ../ui/dist here before
-// `go build`, so the panel ships its UI inside the binary. When the dist has
-// not been built, the placeholder page below is served instead of failing the
-// build on a missing embed target.
+// The UI dist is staged at build time: `make ui` copies ../ui/dist into
+// embed_ui/dist before `go build`, so the panel ships its UI inside the
+// binary. When the dist has not been built (fresh clone, CI backend job) the
+// placeholder page below is served instead of failing the build on an empty
+// embed target.
 //
-//go:embed all:embed_ui/ui
-var embeddedUIFS embed.FS
+//go:embed all:embed_ui/dist
+var stagedUIFS embed.FS
 
-// embeddedUI is the package-root view of the staged UI dist; serveStatic reads
-// from it whenever no usable disk ui_dir is configured.
+//go:embed all:embed_ui/placeholder
+var placeholderFS embed.FS
+
+// embeddedUI prefers the staged dist and falls back to the placeholder when
+// the dist has not been staged (detected by the absence of index.html).
 var embeddedUI = func() fs.FS {
-	sub, err := fs.Sub(embeddedUIFS, "embed_ui/ui")
+	if _, err := fs.Stat(stagedUIFS, "index.html"); err == nil {
+		return stagedUIFS
+	}
+	sub, err := fs.Sub(placeholderFS, "embed_ui/placeholder")
 	if err != nil {
-		// fs.Sub only fails when the prefix is not a valid name; "embed_ui/ui"
-		// is a constant literal, so this branch is unreachable in practice.
 		panic(err)
 	}
 	return sub
