@@ -94,3 +94,13 @@ P0 纯 UI（后端数据已备）：概览聚合（eBPF 策略 + probe + 订阅 
 P1 后端小增量 + UI：路由测试页（POST /api/route-test：jsonx 模拟 route.rules/dns.rules 命中链 + mixed 真实请求 + clash /connections 抓 chains；第 3 步业务入口改为 eBPF 入站捕获说明，不做 LAN 虚拟终端）；后端设置页（eBPF 入站参数 dns_mode/data_plane/ipv6/bypass_private_address、屏蔽 QUIC route rule 开关、mixed 端口，全走 ApplyFn 管线）；DNS 页可编辑（GET/POST /api/dns）；导出/导入整包（GET /api/backup-export、POST /api/backup-import）；订阅节点 chips 预览（复用 /api/nodes/parse）。
 P2 大工程：节点组管理（url-test/select/故障转移 + 动态组关键词 OR/AND，写 config）；链式代理（detour 前置 + 出口 IP/AS/归属，复用 geoip 包）；目标分流规则编辑器（route.rules 可视化，站点集/规则集导入预览）。
 明确不搬：dnsmasq 接管、LuCI 兜底页、终端分流按 MAC、旁路由/nftables 入口旁路、虚拟终端网桥（emobox 等价物 = eBPF 入站 per-app uid，已实现）、mihomo 双核、面板内自更新（emobox 升级走 pacman）、客户端 App 配对。
+
+### UI 技术路线评估：mygo 与 Go 原生 UI（2026-11-28）
+
+- 评估对象：egoist/mygo（MIT，7072 stars，2026-09-26 创建，190 open issues，纯 Go 无 cgo）。两种窗口形态：OS webview 里的网页前端（typed IPC + 生成 TS client）或 Go 自绘原生 UI（package ui：flexbox/grid/组件/输入法/虚拟列表）；桌面 + iOS/Android；打包含 Arch PKGBUILD 与签名自动更新。
+- 结论：面板本体维持 zashboard fork + go:embed web 路线，不用 mygo / Fyne / Gio / Walk 重写。理由：
+  1. 形态：emobox 是 systemd 常驻面板，要求手机/其他设备浏览器直接打开 127.0.0.1:9096；原生 UI 库（含 mygo native 模式）产出的窗口绑定本机显示会话，无桌面环境与远程访问两个硬场景都不成立。mygo 的 web 模式仍需要 web 前端，相对 go:embed + HTTP 没有增益。
+  2. 成本：换原生 UI = 丢弃 zashboard fork 的全部上游能力（clash 全页、15 主题、i18n、移动端、实时图表）与已接好的 token 门/五页面/七个端点，即本计划明确否决的「从 0 开发」。
+  3. 成熟度：mygo 创建仅 2 个月、API 未稳定；Fyne/Gio 组件粒度偏基础，数据密集仪表盘组件全要自造；Walk 仅 Windows；therecipe/qt 停滞。生态事实：sing-box 系面板（Open-Box/s-ui/daed/yacd/metacubexd/zashboard）无一采用 Go 原生 UI。
+  4. mygo 已拿到我们真正想要的核心收益的等价物：单二进制、无 Node 运行时，go:embed 已达成。
+- 记录为候选：若未来做 emobox 桌面客户端（托盘/开机自启/深链/打包），mygo（MIT、纯 Go、PKGBUILD 支持）优于 Wails/Fyne；观察其 API 稳定后再立项，不阻塞面板本体。
