@@ -1,12 +1,7 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>{{ t('panel-subscriptions') }}</h1>
-        <p class="panel-page-subtitle">管理订阅源、更新计划、流量额度和节点变更</p>
-      </div>
-      <div class="flex gap-2">
-        <button
+    <div class="panel-actions">
+      <button
           class="btn btn-sm"
           :disabled="busy"
           @click="updateAll"
@@ -20,8 +15,7 @@
         >
           {{ t('panelSubsApply') }}
         </button>
-      </div>
-    </header>
+    </div>
 
     <section class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
       <div class="panel-kpi">

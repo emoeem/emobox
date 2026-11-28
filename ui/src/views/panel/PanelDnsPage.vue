@@ -1,35 +1,29 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>{{ t('panel-dns') }}</h1>
-        <p class="panel-page-subtitle">DNS 上游、规则与实际查询表现</p>
-      </div>
-      <div class="flex gap-2">
-        <button
-          class="btn btn-sm"
-          :disabled="loading || probing"
-          @click="reload"
-        >
-          <span
-            v-if="loading"
-            class="loading loading-spinner loading-xs"
-          />
-          刷新
-        </button>
-        <button
-          class="btn btn-sm btn-primary"
-          :disabled="probing"
-          @click="runProbe"
-        >
-          <span
-            v-if="probing"
-            class="loading loading-spinner loading-xs"
-          />
-          测试 DNS
-        </button>
-      </div>
-    </header>
+    <div class="panel-actions">
+      <button
+        class="btn btn-sm"
+        :disabled="loading || probing"
+        @click="reload"
+      >
+        <span
+          v-if="loading"
+          class="loading loading-spinner loading-xs"
+        />
+        刷新
+      </button>
+      <button
+        class="btn btn-sm btn-primary"
+        :disabled="probing"
+        @click="runProbe"
+      >
+        <span
+          v-if="probing"
+          class="loading loading-spinner loading-xs"
+        />
+        测试 DNS
+      </button>
+    </div>
 
     <div
       v-if="error"
@@ -96,7 +90,43 @@
                 >{{ probeCompleted ? '不适用 / 未探测' : '未测试' }}</span
               >
             </div>
-            <p class="text-base-content/60 font-mono text-xs break-all">
+            <div
+              v-if="serverKind(server) === 'hosts'"
+              class="flex flex-col gap-1.5"
+            >
+              <div
+                v-for="[host, values] in serverHosts(server)"
+                :key="host"
+                class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs"
+              >
+                <span class="text-base-content/75 font-mono">{{ host }}</span>
+                <span class="text-base-content/35">→</span>
+                <span
+                  v-for="ip in Array.isArray(values) ? values : [values]"
+                  :key="String(ip)"
+                  class="badge badge-ghost badge-sm font-mono"
+                  >{{ ip }}</span
+                >
+              </div>
+            </div>
+            <div
+              v-else-if="serverKind(server) === 'group'"
+              class="flex flex-wrap gap-1"
+            >
+              <span
+                v-for="member in serverMembers(server)"
+                :key="member"
+                class="badge badge-ghost badge-sm font-mono"
+                >{{ member }}</span
+              >
+              <p class="text-base-content/45 mt-1 w-full text-xs">
+                故障转移组 · 按列表顺序尝试
+              </p>
+            </div>
+            <p
+              v-else
+              class="text-base-content/60 font-mono text-xs break-all"
+            >
               {{ serverAddress(server) }}
             </p>
             <p
@@ -137,15 +167,23 @@
             :key="index"
             class="panel-surface p-3"
           >
-            <div class="mb-1 flex items-center justify-between gap-2">
+            <div class="mb-1.5 flex items-center justify-between gap-2">
               <span class="text-xs font-semibold">规则 {{ index + 1 }}</span>
-              <span class="badge badge-primary badge-sm">{{
-                rule.server || rule.action || '匹配规则'
-              }}</span>
+              <span class="badge badge-primary badge-sm">{{ ruleTarget(rule) }}</span>
             </div>
-            <pre class="font-mono text-xs leading-5 break-all whitespace-pre-wrap">{{
-              JSON.stringify(rule, null, 2)
-            }}</pre>
+            <div class="flex flex-wrap gap-1">
+              <span
+                v-for="chip in ruleChips(rule)"
+                :key="chip"
+                class="badge badge-ghost badge-sm font-mono"
+                >{{ chip }}</span
+              >
+              <span
+                v-if="!ruleChips(rule).length"
+                class="text-base-content/45 text-xs"
+                >无条件规则</span
+              >
+            </div>
           </article>
         </div>
         <div
@@ -333,6 +371,24 @@ const serverAddress = (server: Record<string, unknown>) => {
   const type = server.type ? ' (' + String(server.type) + ')' : ''
   return host ? host + port + type : JSON.stringify(server)
 }
+const serverKind = (server: Record<string, unknown>) =>
+  server.type === 'hosts' ? 'hosts' : server.type === 'group' ? 'group' : 'remote'
+const serverHosts = (server: Record<string, unknown>) =>
+  Object.entries((server.predefined ?? {}) as Record<string, string | string[]>)
+const serverMembers = (server: Record<string, unknown>) =>
+  ((server.servers as Array<unknown> | undefined) ?? []).map(String)
+const ruleChips = (rule: Record<string, unknown>) => {
+  const reserved = new Set(['server', 'action', 'rcode'])
+  const chips: string[] = []
+  for (const [key, value] of Object.entries(rule)) {
+    if (reserved.has(key)) continue
+    if (Array.isArray(value)) chips.push(...value.map(String))
+    else chips.push(String(value))
+  }
+  return chips
+}
+const ruleTarget = (rule: Record<string, unknown>) =>
+  rule.server ? String(rule.server) : rule.rcode ? String(rule.rcode) : String(rule.action ?? '')
 const probeByTag = (tag: string) => probes.value.find((probe) => probe.tag === tag)
 
 const reload = async () => {

@@ -1,10 +1,6 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>节点管理</h1>
-        <p class="panel-page-subtitle">统一查看 sing-box 出站节点，区分手动配置与订阅托管节点</p>
-      </div>
+    <div class="panel-actions">
       <button
         class="btn btn-sm"
         :disabled="loading"
@@ -16,7 +12,7 @@
         />
         刷新
       </button>
-    </header>
+    </div>
 
     <section class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
       <div class="panel-kpi">

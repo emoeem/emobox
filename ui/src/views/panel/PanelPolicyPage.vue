@@ -1,14 +1,10 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>{{ t('panel-policy') }}</h1>
-        <p class="panel-page-subtitle">按应用 UID 控制流量是否经过 emobox 的 eBPF 策略</p>
-      </div>
+    <div class="panel-actions">
       <span class="badge badge-ghost">{{ apps.length }} 个应用</span>
-    </header>
+    </div>
 
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+    <div class="card mb-4 p-4">
       <p class="text-base-content/60 mb-2 text-sm">{{ t('panelPolicyModeHint') }}</p>
       <div class="mb-2 flex flex-wrap gap-2">
         <button
@@ -43,7 +39,7 @@
       </button>
     </div>
 
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+    <div class="card mb-4 p-4">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="font-medium">{{ t('panelPolicyApps') }}</h2>

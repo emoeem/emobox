@@ -1,12 +1,7 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>{{ t('panel-history') }}</h1>
-        <p class="panel-page-subtitle">平均速率按成功采样时长计算；流量总量为采样期间估算值</p>
-      </div>
-      <div class="flex gap-1">
-        <button
+    <div class="panel-actions">
+      <button
           v-for="range in RANGES"
           :key="range"
           class="btn btn-xs"
@@ -15,8 +10,7 @@
         >
           {{ range }}
         </button>
-      </div>
-    </header>
+    </div>
 
     <div
       v-if="loading"
@@ -69,7 +63,7 @@
         <div
           v-for="card in summaryCards"
           :key="card.label"
-          class="card bg-base-100 border-base-300 border p-3"
+          class="card p-3"
         >
           <p class="text-base-content/60 text-xs">{{ card.label }}</p>
           <p class="font-medium">{{ card.value }}</p>

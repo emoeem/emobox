@@ -1,11 +1,6 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>事件中心</h1>
-        <p class="panel-page-subtitle">面板事件队列 · 手动刷新，不是实时推送；失败、未记录和空结果分别显示</p>
-      </div>
-      <div class="flex items-center gap-2">
+    <div class="panel-actions">
       <span class="badge badge-ghost text-xs">{{ collectionStatus }}</span>
       <button
         class="btn btn-sm"
@@ -18,8 +13,7 @@
         />
         刷新
       </button>
-      </div>
-    </header>
+    </div>
 
     <div v-if="error" class="alert alert-error mb-4 text-sm">{{ error }} · 读取失败不代表没有事件记录</div>
 

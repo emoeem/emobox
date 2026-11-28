@@ -1,10 +1,6 @@
 <template>
   <div class="panel-page">
-    <div class="mb-4">
-      <h1>路由诊断</h1>
-      <p class="panel-page-subtitle">同时查看规则模拟结果与真实网络请求链路</p>
-    </div>
-    <form
+        <form
       class="mb-4 flex flex-col gap-2 sm:flex-row"
       @submit.prevent="run"
     >

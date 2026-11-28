@@ -1,18 +1,14 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>{{ t('panel-service') }}</h1>
-        <p class="panel-page-subtitle">服务控制、配置校验、原子应用与备份恢复</p>
-      </div>
+    <div class="panel-actions">
       <span
         class="badge"
         :class="serviceActive ? 'badge-success' : 'badge-error'"
         >{{ serviceActive ? t('panelServiceActive') : t('panelServiceInactive') }}</span
       >
-    </header>
+    </div>
 
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+    <div class="card mb-4 p-4">
       <div class="flex flex-wrap items-center gap-2">
         <button
           v-for="action in ['start', 'stop', 'restart', 'reload']"
@@ -32,9 +28,9 @@
       </p>
     </div>
 
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+    <div class="card mb-4 p-4">
       <div class="mb-2 flex items-center justify-between">
-        <h2 class="font-medium">{{ t('panelServiceConfig') }}</h2>
+        <h2>{{ t('panelServiceConfig') }}</h2>
         <div class="flex flex-wrap gap-1">
           <button
             class="btn btn-xs"
@@ -95,7 +91,7 @@
       </p>
     </div>
 
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+    <div class="card mb-4 p-4">
       <h2 class="mb-2 font-medium">{{ t('panelServiceBackups') }}</h2>
       <p
         v-if="backups.length === 0"
@@ -124,7 +120,7 @@
       </ul>
     </div>
 
-    <div class="card bg-base-100 border-base-300 border p-4">
+    <div class="card p-4">
       <h2 class="mb-2 font-medium">{{ t('panelServiceJournal') }}</h2>
       <div class="scrollbar-hidden max-h-80 overflow-auto">
         <p

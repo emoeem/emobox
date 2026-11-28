@@ -1,35 +1,29 @@
 <template>
   <div class="panel-page">
-    <header class="panel-page-header">
-      <div>
-        <h1>系统健康检查</h1>
-        <p class="panel-page-subtitle">只读检查 emobox、sing-box、配置、DNS 与系统资源状态</p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button
-          class="btn btn-sm"
-          :disabled="loading"
-          @click="reload"
-        >
-          <span
-            v-if="loading"
-            class="loading loading-spinner loading-xs"
-          />
-          重新检查
-        </button>
-        <button
-          class="btn btn-sm btn-primary"
-          :disabled="probing"
-          @click="runDnsProbe"
-        >
-          <span
-            v-if="probing"
-            class="loading loading-spinner loading-xs"
-          />
-          DNS 连通性测试
-        </button>
-      </div>
-    </header>
+    <div class="panel-actions">
+      <button
+        class="btn btn-sm"
+        :disabled="loading"
+        @click="reload"
+      >
+        <span
+          v-if="loading"
+          class="loading loading-spinner loading-xs"
+        />
+        重新检查
+      </button>
+      <button
+        class="btn btn-sm btn-primary"
+        :disabled="probing"
+        @click="runDnsProbe"
+      >
+        <span
+          v-if="probing"
+          class="loading loading-spinner loading-xs"
+        />
+        DNS 连通性测试
+      </button>
+    </div>
 
     <div
       v-if="error"
@@ -41,13 +35,19 @@
     <section class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
       <div class="panel-kpi">
         <p class="panel-kpi-label">sing-box</p>
-        <p class="panel-kpi-value text-sm">{{ state?.version || '未知' }}</p>
+        <p
+          class="panel-kpi-value font-mono"
+          :title="state?.version"
+        >
+          {{ state?.version || '未知' }}
+        </p>
       </div>
       <div class="panel-kpi">
         <p class="panel-kpi-label">服务状态</p>
         <p
-          class="panel-kpi-value text-sm"
+          class="panel-kpi-value"
           :class="serviceActive ? 'text-success' : 'text-warning'"
+          :title="serviceLabel"
         >
           {{ serviceLabel }}
         </p>
@@ -55,8 +55,9 @@
       <div class="panel-kpi">
         <p class="panel-kpi-label">配置状态</p>
         <p
-          class="panel-kpi-value text-sm"
+          class="panel-kpi-value"
           :class="state?.config_error ? 'text-error' : 'text-success'"
+          :title="state?.config_error || '可读取'"
         >
           {{ state?.config_error ? '异常' : '可读取' }}
         </p>
@@ -67,11 +68,21 @@
       </div>
       <div class="panel-kpi">
         <p class="panel-kpi-label">进程 RSS 合计</p>
-        <p class="panel-kpi-value text-sm">{{ memoryLabel }}</p>
+        <p
+          class="panel-kpi-value"
+          :title="memoryBreakdown"
+        >
+          {{ memoryLabel }}
+        </p>
       </div>
       <div class="panel-kpi">
         <p class="panel-kpi-label">本机 IPv4</p>
-        <p class="panel-kpi-value font-mono text-sm">{{ localIP || '-' }}</p>
+        <p
+          class="panel-kpi-value font-mono"
+          :title="localIP"
+        >
+          {{ localIP || '-' }}
+        </p>
       </div>
     </section>
 

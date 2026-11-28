@@ -61,6 +61,11 @@ export interface PanelState {
 
 export const fetchPanelState = () => panel.get<PanelState>('/api/state')
 
+// Unauthenticated liveness probe; used to tell a same-origin panel apart from
+// a plain clash setup without touching the token gate.
+export const fetchPanelPing = () =>
+  panel.get<{ ok: boolean; version?: string; auth_required?: boolean }>('/api/ping')
+
 export const fetchLocalIP = () => panel.get<{ ok: boolean; ip: string }>('/api/local-ip')
 export const fetchMemory = () =>
   panel.get<{ ok: boolean; app?: number; kernel?: number; total?: number }>('/api/memory')

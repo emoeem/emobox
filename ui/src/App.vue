@@ -12,7 +12,7 @@ import UpgradeCoreModal from './components/settings/backend/UpgradeCoreModal.vue
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useOverscrollLock } from './composables/use-overscroll-lock'
 import { useThemeColor } from './composables/use-theme-color'
-import { bootstrapPanelSession, panelSessionReady } from './assembly/panel'
+import { bootstrapPanelSession, panelGateRequired, panelSessionReady } from './assembly/panel'
 import PanelGate from './components/panel/PanelGate.vue'
 import PanelCommandPalette from './components/panel/PanelCommandPalette.vue'
 import {
@@ -143,7 +143,7 @@ useKeyboard()
       aria-hidden="true"
       class="status-bar-tint"
     />
-    <RouterView v-if="panelSessionReady" />
+    <RouterView v-if="panelSessionReady || !panelGateRequired" />
     <PanelGate />
     <PanelCommandPalette />
     <BackendSwitchToast />

@@ -1,7 +1,9 @@
 import {
   clearPanelToken,
+  fetchPanelPing,
   fetchPanelState,
   getPanelToken,
+  panel,
   setPanelToken,
   type PanelState,
 } from '@/api/panel'
@@ -14,11 +16,15 @@ import { ref } from 'vue'
 // only credential the user needs is the panel token (file token, 0600). Once a
 // token verifies, /api/state doubles as the bootstrap document: it carries the
 // clash_api endpoint + secret so the clash pages connect without manual setup.
-export const panelGateVisible = ref(!getPanelToken())
+export const panelGateVisible = ref(false)
 // Keep dashboard/backend requests paused until the panel token and authoritative
 // backend settings have been loaded. This prevents stale localStorage credentials
 // from triggering a Clash 401 modal during application startup.
 export const panelSessionReady = ref(false)
+// True only for a same-origin panel that requires a token: the RouterView stays
+// deferred while the gate is up. Any other deployment (standalone clash, mock or
+// test harness) renders immediately.
+export const panelGateRequired = ref(false)
 export const panelState = ref<PanelState | null>(null)
 
 // Dark palettes from the upstream theme list; anything else lands on the
@@ -99,6 +105,7 @@ const seedClashBackend = (state: PanelState) => {
 const consumePanelState = (state: PanelState) => {
   panelState.value = state
   panelGateVisible.value = false
+  panelGateRequired.value = false
   seedClashBackend(state)
   applyAdvisoryTheme(state.default_theme)
   panelSessionReady.value = true
@@ -119,8 +126,27 @@ export const verifyPanelToken = async (token: string): Promise<PanelState> => {
 }
 
 export const bootstrapPanelSession = async () => {
-  if (!getPanelToken()) {
-    panelGateVisible.value = true
+  // Same-origin panel detection: /api/ping is unauthenticated. A plain clash
+  // setup (standalone deployment, mock/test harness) answers 404 here and must
+  // never be masked by the token gate; the panel answers {ok, auth_required}.
+  let panelPresence = false
+  let authRequired = false
+  try {
+    const { data } = await fetchPanelPing()
+    panelPresence = data?.ok === true
+    authRequired = data?.auth_required === true
+  } catch {
+    panelPresence = false
+  }
+  if (!panelPresence) {
+    panelGateRequired.value = false
+    panelSessionReady.value = false
+    return
+  }
+  const token = getPanelToken()
+  if (!token) {
+    panelGateRequired.value = authRequired
+    if (authRequired) panelGateVisible.value = true
     panelSessionReady.value = false
     return
   }
@@ -130,7 +156,15 @@ export const bootstrapPanelSession = async () => {
   } catch {
     // Expired/rotated token or backend down: show the gate again.
     clearPanelToken()
-    panelGateVisible.value = true
+    panelGateRequired.value = authRequired
+    panelGateVisible.value = authRequired
     panelSessionReady.value = false
   }
 }
+
+// Panel API 401 anywhere in the app (panel pages probing /api in a tokenless
+// environment) opens the gate instead of leaving the page broken.
+panel.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401) panelGateVisible.value = true
+  return Promise.reject(error)
+})
