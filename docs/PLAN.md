@@ -1,6 +1,6 @@
 # emobox 实施计划
 
-> 状态：Phase 0-3 完成；2026-11-28 二轮 UI 完善（Open-Box 对齐）：面板功能收进设置页二级分类（侧边栏保持六项）、新增路由测试与 emobox 后端设置两个分类、订阅页二维码/节点 chips/启停、历史页 echarts 按节点分解、概览聚合卡、侧边栏版本徽章；后端新增 /api/panel-settings、/api/route-test、/api/subscriptions/{id}/nodes（features 增 panel.settings/route.test/subscriptions.nodes）。剩余 Phase 4-5 待实施。
+> 状态：Phase 0-3 完成；2026-11-28 二轮 UI 完善（Open-Box 对齐）：面板功能收进设置页二级分类（侧边栏保持六项）、新增路由测试与 emobox 后端设置两个分类、订阅页二维码/节点 chips/启停、历史页 echarts 按节点分解、概览聚合卡、侧边栏版本徽章；后端新增 /api/panel-settings、/api/route-test、/api/subscriptions/{id}/nodes（features 增 panel.settings/route.test/subscriptions.nodes）。Phase 4 已完成（2026-11-28：pkgbuild 仓库 528fe26 添加 packages/emobox 源码构建、bcbd5cf/f322c02 移除 dracpanel 与 sing-box-panel 并写墓碑、ef25cb4 治理对齐 + README 计数 14、64c1118 命名 git source 避开 builder SRCDEST 撞名、CI 46115939559 全绿、emobox-1.0.0-1 已发布到 repo Release、remove.yml 已清旧包资产；pkgbuild main=2755235，包内构建残留曾污染 CI 两次，教训：包目录必须保持无 src/pkg/pkg 产物）。Phase 5 本机安装待用户以 sudo 执行。
 > 计划批准于 2026-11-28（本仓库创建 + 本文档为已批准落地范围；实现工作另行推进）。
 > 2026-11-28 修订：仓库名 dracbox 改为 emobox；主题定位由「Dracula 默认」改为「多主题支持，Dracula 为新增 palette 之一」。
 
