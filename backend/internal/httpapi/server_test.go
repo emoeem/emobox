@@ -25,10 +25,10 @@ import (
 )
 
 type fixture struct {
-	handler  http.Handler
-	s        *settings.Settings
-	token    string
-	uiDir    string
+	handler http.Handler
+	s       *settings.Settings
+	token   string
+	uiDir   string
 }
 
 func newFixture(t *testing.T) *fixture {

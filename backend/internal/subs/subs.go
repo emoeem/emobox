@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/nodes"
 	"github.com/emoeem/emobox/backend/internal/policy"
 	"github.com/emoeem/emobox/backend/internal/settings"
 	"github.com/emoeem/emobox/backend/internal/singbox"
@@ -98,6 +99,26 @@ func toInt(value any) int {
 
 // List ports Subscriptions.list(): read-time normalization; node_count is
 // computed and the inline nodes are stripped from the API response.
+// SubNodes returns the sanitized inline node list of one subscription; the
+// second return is false when the id does not exist.
+func (st *Subscriptions) SubNodes(id string) ([]jsonx.Value, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, sub := range st.S.Subscriptions() {
+		if sid, _ := sub.Get("id"); fmt.Sprintf("%v", sid) == id {
+			raw := arrField(sub, "nodes")
+			out := make([]jsonx.Value, 0, len(raw))
+			for _, item := range raw {
+				if node, ok := item.(*jsonx.OrderMap); ok {
+					out = append(out, nodes.Sanitize(node, false))
+				}
+			}
+			return out, true
+		}
+	}
+	return nil, false
+}
+
 func (st *Subscriptions) List() []jsonx.Value {
 	st.mu.Lock()
 	defer st.mu.Unlock()

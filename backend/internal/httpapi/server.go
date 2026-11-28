@@ -71,12 +71,15 @@ var Features = []string{
 	"subscriptions.schedule",
 	"subscriptions.managed",
 	"subscriptions.userinfo",
+	"subscriptions.nodes",
 	"config.backup.download",
 	"logs",
 	"clash.version",
 	"geoip",
 	"journal",
 	"dns.stats",
+	"panel.settings",
+	"route.test",
 }
 
 // APIVersion mirrors DEPLOYMENT.md's backend contract revision.
@@ -144,6 +147,10 @@ func registerAPI(mux *http.ServeMux, h *Handler) {
 	mux.HandleFunc("POST /api/nodes/parse", h.handleNodeParse)
 	mux.HandleFunc("GET /api/nodes/{tag}", h.handleNode)
 	mux.HandleFunc("POST /api/nodes/{tag}/exclude", h.handleNodeExclude)
+	mux.HandleFunc("GET /api/panel-settings", h.handlePanelSettingsGet)
+	mux.HandleFunc("POST /api/panel-settings", h.handlePanelSettingsPost)
+	mux.HandleFunc("POST /api/route-test", h.handleRouteTest)
+	mux.HandleFunc("GET /api/subscriptions/{id}/nodes", h.handleSubNodes)
 	mux.HandleFunc("GET /api/dns", h.handleDNS)
 	mux.HandleFunc("GET /api/dns/queries", h.handleDNSQueries)
 	mux.HandleFunc("GET /api/dns/probe", h.handleDNSProbe)
