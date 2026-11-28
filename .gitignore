@@ -20,3 +20,5 @@ src/gen/
 
 # Go backend build artifact
 /backend/sing-box-panel
+!backend/internal/httpapi/embed_ui/dist
+!backend/internal/httpapi/embed_ui/dist/**

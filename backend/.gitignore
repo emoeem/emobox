@@ -1,2 +1,2 @@
-backend/internal/httpapi/embed_ui/dist/*
-!backend/internal/httpapi/embed_ui/dist/.gitignore
+internal/httpapi/embed_ui/dist/*
+!internal/httpapi/embed_ui/dist/.gitignore
