@@ -1,0 +1,9 @@
+# dracbox
+
+Dracula 配色的 sing-box eBPF 单一面板：**一仓库 · 一项目 · 一包**。
+
+- 后端 `backend/`：Go（自 emoeem/dracpanel 迁移），47 个 `/api` 端点，api_version 10；订阅抓取与应用、分应用 eBPF 策略（`include_uid`/`exclude_uid`）、配置事务管线（check → 备份 → 原子替换 → reload-first → 健康检查 → 回滚）、流量历史、DNS 统计、systemd 服务控制。
+- 前端 `ui/`：以 [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard)（MIT）为基线修改，Dracula 主题为默认配色；clash 原生页（代理/连接/规则/日志）保持上游行为，新增面板分组页面。
+- 产物：`go:embed` 把 UI dist 打进二进制，最终交付 **`/usr/bin/dracbox` + `dracbox.service`** 一个二进制一个单元；Arch 包在 [emoeem/pkgbuild](https://github.com/emoeem/pkgbuild) 的 `packages/dracbox/`，替换旧 `sing-box-panel` + `dracpanel` 两包。
+
+当前状态：**规划中**。实施计划见 [docs/PLAN.md](docs/PLAN.md)。
