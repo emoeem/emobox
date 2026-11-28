@@ -49,6 +49,13 @@ export interface PanelState {
   config_path: string
   config_error: string
   service: Record<string, unknown>
+  capture?: {
+    mode?: string
+    inbounds?: string[]
+    tun?: boolean
+    proxy_ports?: number[]
+    ebpf?: Record<string, unknown>
+  }
   [key: string]: unknown
 }
 
@@ -99,8 +106,15 @@ export const deleteSubscription = (id: string) => panel.delete(`/api/subscriptio
 
 export const updateSubscription = (id: string) => panel.post(`/api/subscriptions/${id}/update`, {})
 
-export const scheduleSubscription = (id: string, updateInterval: number) =>
-  panel.post(`/api/subscriptions/${id}/schedule`, { update_interval: updateInterval })
+export const scheduleSubscription = (
+  id: string,
+  updateInterval: number,
+  enabled?: boolean,
+) =>
+  panel.post(`/api/subscriptions/${id}/schedule`, {
+    update_interval: updateInterval,
+    ...(enabled === undefined ? {} : { enabled }),
+  })
 
 export const updateAllSubscriptions = () => panel.post('/api/subscriptions/update_all', {})
 
@@ -135,6 +149,64 @@ export const fetchDns = () => panel.get('/api/dns')
 
 export const fetchJournal = (params: { limit?: number } = {}) =>
   panel.get('/api/journal', { params })
+
+export interface PanelSettings {
+  ok: boolean
+  mixed_present: boolean
+  mixed_port: number
+  ebpf_present: boolean
+  ebpf: {
+    dns_mode: string
+    data_plane: string
+    ipv6: boolean
+    bypass_private_address: boolean
+  }
+  block_quic: boolean
+}
+
+export const fetchPanelSettings = () => panel.get<PanelSettings>('/api/panel-settings')
+
+export const savePanelSettings = (payload: {
+  mixed_port?: number
+  ebpf?: Record<string, unknown>
+  block_quic?: boolean
+}) => panel.post('/api/panel-settings', payload)
+
+export interface RouteTestStep {
+  title: string
+  badge: string
+  detail: string
+  outbound?: string
+  server?: string
+}
+
+export interface RouteTestResult {
+  ok: boolean
+  steps: RouteTestStep[]
+  outbound: string
+  chain?: string[]
+  real?: {
+    ok: boolean
+    status?: number
+    duration_ms?: number
+    message?: string
+    chains?: string[]
+    rule?: string
+    rule_payload?: string
+  }
+}
+
+export const routeTest = (host: string) => panel.post<RouteTestResult>('/api/route-test', { host })
+
+export interface PanelNode {
+  tag?: string
+  name?: string
+  type?: string
+  [key: string]: unknown
+}
+
+export const fetchSubNodes = (id: string) =>
+  panel.get<{ ok: boolean; nodes: PanelNode[] }>(`/api/subscriptions/${id}/nodes`)
 
 export const panelErrorMessage = (err: unknown) => {
   const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message

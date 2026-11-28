@@ -26,6 +26,9 @@
         <OverviewCarousel />
         <CommonSidebar class="base-container" />
       </template>
+      <p class="text-base-content/35 px-1 pt-1 text-center text-[10px] leading-4">
+        emobox {{ panelState?.panel_version || 'v?' }}
+      </p>
     </div>
   </div>
 </template>
@@ -36,6 +39,7 @@ import CommonSidebar from '@/components/sidebar/CommonCtrl.vue'
 import { ROUTE_ICON_MAP } from '@/constant'
 import { renderRoutes } from '@/helper'
 import { isSidebarCollapsed, showStatisticsWhenSidebarCollapsed } from '@/store/settings'
+import { panelState } from '@/assembly/panel'
 import { twMerge } from 'tailwind-merge'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'

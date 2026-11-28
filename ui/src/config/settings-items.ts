@@ -1,4 +1,4 @@
-import { ROUTE_ICON_MAP, ROUTE_NAME, SETTINGS_MENU_KEY } from '@/constant'
+import { ROUTE_ICON_MAP, ROUTE_NAME, SETTINGS_MENU_KEY, SETTINGS_PANEL_ICONS } from '@/constant'
 import { HomeIcon, ServerIcon } from '@heroicons/vue/24/outline'
 import type { Component } from 'vue'
 
@@ -24,6 +24,13 @@ export const DEFAULT_SETTINGS_MENU_ORDER = [
   SETTINGS_MENU_KEY.overview,
   SETTINGS_MENU_KEY.proxies,
   SETTINGS_MENU_KEY.connections,
+  SETTINGS_MENU_KEY.panelSubscriptions,
+  SETTINGS_MENU_KEY.panelPolicy,
+  SETTINGS_MENU_KEY.panelService,
+  SETTINGS_MENU_KEY.panelHistory,
+  SETTINGS_MENU_KEY.panelDns,
+  SETTINGS_MENU_KEY.panelBackend,
+  SETTINGS_MENU_KEY.panelRouteTest,
 ]
 
 export const SETTINGS_MENU_LABELS: Record<SETTINGS_MENU_KEY, string> = {
@@ -32,6 +39,13 @@ export const SETTINGS_MENU_LABELS: Record<SETTINGS_MENU_KEY, string> = {
   [SETTINGS_MENU_KEY.proxies]: 'settingsMenuProxies',
   [SETTINGS_MENU_KEY.connections]: 'settingsMenuConnections',
   [SETTINGS_MENU_KEY.overview]: 'settingsMenuOverview',
+  [SETTINGS_MENU_KEY.panelSubscriptions]: 'panel-subscriptions',
+  [SETTINGS_MENU_KEY.panelPolicy]: 'panel-policy',
+  [SETTINGS_MENU_KEY.panelService]: 'panel-service',
+  [SETTINGS_MENU_KEY.panelHistory]: 'panel-history',
+  [SETTINGS_MENU_KEY.panelDns]: 'panel-dns',
+  [SETTINGS_MENU_KEY.panelBackend]: 'panelBackendSettings',
+  [SETTINGS_MENU_KEY.panelRouteTest]: 'panelRouteTest',
 }
 
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
@@ -438,6 +452,104 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         key: `${SETTINGS_MENU_KEY.connections}.sourceIPLabels`,
         label: 'sourceIPLabels',
         section: 'settingsSectionClientIdentity',
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelSubscriptions,
+    label: 'panelSubscriptions',
+    description: 'panelSubscriptionsDescription',
+    icon: SETTINGS_PANEL_ICONS.panelSubscriptions,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelSubscriptions}.list`,
+        label: 'panelSubscriptionsList',
+        section: 'settingsSectionPanel',
+        keywords: ['subscription', 'emobox', '订阅'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelPolicy,
+    label: 'panelPolicy',
+    description: 'panelPolicyDescription',
+    icon: SETTINGS_PANEL_ICONS.panelPolicy,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelPolicy}.apps`,
+        label: 'panelPolicyApps',
+        section: 'settingsSectionPanel',
+        keywords: ['ebpf', 'uid', 'policy', '分应用'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelService,
+    label: 'panelService',
+    description: 'panelServiceDescription',
+    icon: SETTINGS_PANEL_ICONS.panelService,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelService}.control`,
+        label: 'panelServiceControlEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['systemd', 'service', 'backup', '服务'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelHistory,
+    label: 'panelHistory',
+    description: 'panelHistoryDescription',
+    icon: SETTINGS_PANEL_ICONS.panelHistory,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelHistory}.chart`,
+        label: 'panelHistoryChart',
+        section: 'settingsSectionPanel',
+        keywords: ['traffic', 'history', '流量'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelDns,
+    label: 'panelDns',
+    description: 'panelDnsDescription',
+    icon: SETTINGS_PANEL_ICONS.panelDns,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelDns}.stats`,
+        label: 'panelDnsStats',
+        section: 'settingsSectionPanel',
+        keywords: ['dns', 'servers', 'rules'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelBackend,
+    label: 'panelBackend',
+    description: 'panelBackendDescription',
+    icon: SETTINGS_PANEL_ICONS.panelBackend,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelBackend}.settings`,
+        label: 'panelBackendSettingsEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['quic', 'mixed', 'ebpf', 'dns_mode', '后端'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelRouteTest,
+    label: 'panelRouteTest',
+    description: 'panelRouteTestDescription',
+    icon: SETTINGS_PANEL_ICONS.panelRouteTest,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelRouteTest}.test`,
+        label: 'panelRouteTestEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['route', 'test', '路由', '诊断'],
       },
     ],
   },

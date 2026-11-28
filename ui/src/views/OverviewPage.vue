@@ -5,6 +5,7 @@
   >
     <OverviewCtrl />
     <div class="flex flex-col gap-3 p-3">
+      <PanelOverviewCard />
       <component
         v-for="item in visibleCards"
         :key="item"

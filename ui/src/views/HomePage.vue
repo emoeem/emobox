@@ -36,17 +36,17 @@
             class="tab-bar absolute right-3 left-3 z-30"
             :style="{
               bottom: 'calc(var(--spacing) * 2 + env(safe-area-inset-bottom))',
-              '--tab-count': tabRoutes.length,
-              '--tab-index': Math.max(tabRoutes.indexOf(route.name as ROUTE_NAME), 0),
+              '--tab-count': renderRoutes.length,
+              '--tab-index': Math.max(renderRoutes.indexOf(route.name as ROUTE_NAME), 0),
             }"
             ref="dockRef"
           >
             <span
-              v-if="tabRoutes.includes(route.name as ROUTE_NAME)"
+              v-if="renderRoutes.includes(route.name as ROUTE_NAME)"
               class="tab-bar-indicator"
             />
             <button
-              v-for="r in tabRoutes"
+              v-for="r in renderRoutes"
               :key="r"
               @click="router.push({ name: r, replace: true })"
               class="tab-bar-item"
@@ -89,22 +89,17 @@ import { dockTop } from '@/helper/padding-views'
 import { checkUIUpdate } from '@/assembly/version'
 import { pageTransitionMode, pageTransitionName } from '@/helper/page-transition'
 import { useSwipeRouter } from '@/composables/use-swipe-router'
-import { PANEL_ROUTE_NAMES, ROUTE_ICON_MAP, ROUTE_NAME } from '@/constant'
+import { ROUTE_ICON_MAP, ROUTE_NAME } from '@/constant'
 import { renderRoutes } from '@/helper'
 import { isMiddleScreen } from '@/helper/utils'
 import { fetchProxies } from '@/assembly/proxies'
 import { isSidebarCollapsed } from '@/store/settings'
 import { activeBackend, activeUuid } from '@/store/setup'
 import { useDocumentVisibility, useElementBounding } from '@vueuse/core'
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 
 const router = useRouter()
-
-// Mobile dock: clash pages only; the panel group lives in the desktop sidebar.
-const tabRoutes = computed(() =>
-  renderRoutes.value.filter((r) => !PANEL_ROUTE_NAMES.includes(r)),
-)
 const { swiperRef, pageRef, onPageBeforeLeave } = useSwipeRouter()
 const sidebarLayoutCollapsed = ref(isSidebarCollapsed.value)
 

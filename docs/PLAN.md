@@ -1,6 +1,6 @@
 # emobox 实施计划
 
-> 状态：Phase 0-2 已完成（2026-11-28：仓库合流 + zashboard 导入 + backend emobox 化 + 内嵌 UI 全绿）；Phase 3 页面已落地首版（token 门、订阅、分应用策略、服务与配置、流量历史、DNS 统计、多主题走 zashboard 上游主题体系），Phase 4-5 待实施。
+> 状态：Phase 0-3 完成；2026-11-28 二轮 UI 完善（Open-Box 对齐）：面板功能收进设置页二级分类（侧边栏保持六项）、新增路由测试与 emobox 后端设置两个分类、订阅页二维码/节点 chips/启停、历史页 echarts 按节点分解、概览聚合卡、侧边栏版本徽章；后端新增 /api/panel-settings、/api/route-test、/api/subscriptions/{id}/nodes（features 增 panel.settings/route.test/subscriptions.nodes）。剩余 Phase 4-5 待实施。
 > 计划批准于 2026-11-28（本仓库创建 + 本文档为已批准落地范围；实现工作另行推进）。
 > 2026-11-28 修订：仓库名 dracbox 改为 emobox；主题定位由「Dracula 默认」改为「多主题支持，Dracula 为新增 palette 之一」。
 

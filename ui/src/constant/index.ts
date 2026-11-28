@@ -257,22 +257,20 @@ export enum ROUTE_NAME {
   rules = 'rules',
   settings = 'settings',
   setup = 'setup',
-  panelSubscriptions = 'panel-subscriptions',
-  panelPolicy = 'panel-policy',
-  panelService = 'panel-service',
-  panelHistory = 'panel-history',
-  panelDns = 'panel-dns',
 }
 
-// Panel pages are desktop-sidebar only: the mobile dock holds the six clash
-// pages and the panel group stays reachable through the sidebar.
-export const PANEL_ROUTE_NAMES: ROUTE_NAME[] = [
-  ROUTE_NAME.panelSubscriptions,
-  ROUTE_NAME.panelPolicy,
-  ROUTE_NAME.panelService,
-  ROUTE_NAME.panelHistory,
-  ROUTE_NAME.panelDns,
-]
+// Panel pages live inside the settings page as categories (Open-Box style
+// two-level IA); the sidebar keeps the six clash pages.
+
+export const SETTINGS_PANEL_ICONS = {
+  panelSubscriptions: RssIcon,
+  panelPolicy: FingerPrintIcon,
+  panelService: ServerStackIcon,
+  panelHistory: ChartBarIcon,
+  panelDns: CommandLineIcon,
+  panelBackend: ServerStackIcon,
+  panelRouteTest: FingerPrintIcon,
+} as const
 
 export const ROUTE_ICON_MAP = {
   [ROUTE_NAME.overview]: Squares2X2Icon,
@@ -282,11 +280,6 @@ export const ROUTE_ICON_MAP = {
   [ROUTE_NAME.logs]: DocumentTextIcon,
   [ROUTE_NAME.settings]: Cog6ToothIcon,
   [ROUTE_NAME.setup]: CubeTransparentIcon,
-  [ROUTE_NAME.panelSubscriptions]: RssIcon,
-  [ROUTE_NAME.panelPolicy]: FingerPrintIcon,
-  [ROUTE_NAME.panelService]: ServerStackIcon,
-  [ROUTE_NAME.panelHistory]: ChartBarIcon,
-  [ROUTE_NAME.panelDns]: CommandLineIcon,
 }
 
 export enum TABLE_SIZE {
@@ -424,6 +417,13 @@ export enum SETTINGS_MENU_KEY {
   proxies = 'proxySettings',
   connections = 'connectionSettings',
   overview = 'overviewSettings',
+  panelSubscriptions = 'panelSubscriptions',
+  panelPolicy = 'panelPolicy',
+  panelService = 'panelService',
+  panelHistory = 'panelHistory',
+  panelDns = 'panelDns',
+  panelBackend = 'panelBackend',
+  panelRouteTest = 'panelRouteTest',
 }
 
 export enum OVERVIEW_CARD {

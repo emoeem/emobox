@@ -249,6 +249,13 @@ import ConnectionsSettings from '@/components/settings/connections/ConnectionsSe
 import ZashboardSettings from '@/components/settings/general/ZashboardSettings.vue'
 import OverviewSettings from '@/components/settings/overview/OverviewSettings.vue'
 import ProxiesSettings from '@/components/settings/proxies/ProxiesSettings.vue'
+import PanelDnsPage from '@/views/panel/PanelDnsPage.vue'
+import PanelHistoryPage from '@/views/panel/PanelHistoryPage.vue'
+import PanelPolicyPage from '@/views/panel/PanelPolicyPage.vue'
+import PanelRouteTestPage from '@/views/panel/PanelRouteTestPage.vue'
+import PanelServicePage from '@/views/panel/PanelServicePage.vue'
+import PanelSettingsPage from '@/views/panel/PanelSettingsPage.vue'
+import PanelSubscriptionsPage from '@/views/panel/PanelSubscriptionsPage.vue'
 import SettingsCustomizationDialog from '@/components/settings/SettingsCustomizationDialog.vue'
 import SettingsSearch from '@/components/settings/SettingsSearch.vue'
 import type { ReachabilityStatus } from '@/composables/use-backend-reachability'
@@ -320,6 +327,13 @@ const categoryComponents: Record<SETTINGS_MENU_KEY, Component> = {
   [SETTINGS_MENU_KEY.backend]: BackendSettings,
   [SETTINGS_MENU_KEY.proxies]: ProxiesSettings,
   [SETTINGS_MENU_KEY.connections]: ConnectionsSettings,
+  [SETTINGS_MENU_KEY.panelSubscriptions]: PanelSubscriptionsPage,
+  [SETTINGS_MENU_KEY.panelPolicy]: PanelPolicyPage,
+  [SETTINGS_MENU_KEY.panelService]: PanelServicePage,
+  [SETTINGS_MENU_KEY.panelHistory]: PanelHistoryPage,
+  [SETTINGS_MENU_KEY.panelDns]: PanelDnsPage,
+  [SETTINGS_MENU_KEY.panelBackend]: PanelSettingsPage,
+  [SETTINGS_MENU_KEY.panelRouteTest]: PanelRouteTestPage,
 }
 const allCategoryComponents: CategoryView[] = SETTINGS_CATEGORIES.map((category) => ({
   ...category,

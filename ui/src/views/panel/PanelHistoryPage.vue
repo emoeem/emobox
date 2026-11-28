@@ -1,5 +1,5 @@
 <template>
-  <div class="p-4">
+  <div>
     <div class="mb-4 flex items-center justify-between">
       <h1 class="text-xl font-medium">{{ t('panel-history') }}</h1>
       <div class="flex gap-1">
@@ -23,27 +23,41 @@
     </div>
     <template v-else>
       <div class="card bg-base-100 border-base-300 mb-4 border p-4">
-        <svg
-          class="h-48 w-full"
-          preserveAspectRatio="none"
-          viewBox="0 0 100 40"
-        >
-          <polyline
-            :points="downPath"
-            class="stroke-info"
-            fill="none"
-            stroke-width="0.5"
-          />
-          <polyline
-            :points="upPath"
-            class="stroke-success"
-            fill="none"
-            stroke-width="0.5"
-          />
-        </svg>
+        <h2 class="mb-2 font-medium">{{ t('panelHistoryRates') }}</h2>
+        <div
+          ref="ratesChartRef"
+          class="h-56 w-full"
+        />
         <div class="text-base-content/60 mt-2 flex gap-4 text-xs">
           <span class="text-info">↓ {{ t('panelHistoryDownload') }}</span>
           <span class="text-success">↑ {{ t('panelHistoryUpload') }}</span>
+        </div>
+      </div>
+
+      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+        <h2 class="mb-2 font-medium">{{ t('panelHistoryByNode') }}</h2>
+        <div
+          ref="nodesChartRef"
+          class="h-64 w-full"
+        />
+        <div class="mt-3 overflow-x-auto">
+          <table class="table table-xs">
+            <thead>
+              <tr>
+                <th>{{ t('panelHistoryNode') }}</th>
+                <th>{{ t('panelHistoryDownload') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in nodeRanking"
+                :key="row.tag"
+              >
+                <td class="max-w-60 truncate font-mono text-xs">{{ row.tag }}</td>
+                <td>{{ prettyBytesHelper(row.total) }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -91,15 +105,21 @@
 <script setup lang="ts">
 import { fetchHistory } from '@/api/panel'
 import { prettyBytesHelper } from '@/helper/utils'
-import { computed, onMounted, ref } from 'vue'
+import * as echarts from 'echarts'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const RANGES = ['1h', '6h', '24h', '7d'] as const
 const currentRange = ref<(typeof RANGES)[number]>('1h')
 const loading = ref(true)
-const points = ref<Array<{ t: number; up: number; down: number }>>([])
+const points = ref<Array<{ t: number; up: number; down: number; out?: Record<string, number> }>>([])
 const summary = ref<Record<string, number>>({})
+
+const ratesChartRef = ref<HTMLDivElement>()
+const nodesChartRef = ref<HTMLDivElement>()
+let ratesChart: echarts.ECharts | null = null
+let nodesChart: echarts.ECharts | null = null
 
 const reload = async () => {
   loading.value = true
@@ -117,25 +137,101 @@ const switchRange = (range: (typeof RANGES)[number]) => {
   reload()
 }
 
-const peak = computed(() =>
-  Math.max(1, ...points.value.map((point) => Math.max(point.up, point.down))),
-)
+// Aggregate per-outbound down bytes across buckets; points.out carries the
+// per-tag breakdown the sampler already recorded.
+const nodeTotals = computed(() => {
+  const totals = new Map<string, number>()
+  for (const point of points.value) {
+    for (const [tag, bytes] of Object.entries(point.out ?? {})) {
+      totals.set(tag, (totals.get(tag) ?? 0) + bytes)
+    }
+  }
+  return [...totals.entries()]
+    .map(([tag, total]) => ({ tag, total }))
+    .sort((a, b) => b.total - a.total)
+})
 
-// SVG path in a 100x40 viewBox; y=40 - normalized rate so zero sits on the floor.
-const pathOf = (key: 'up' | 'down') => {
-  if (points.value.length < 2) return ''
-  const step = 100 / (points.value.length - 1)
-  return points.value
-    .map((point, index) => {
-      const x = index * step
-      const y = 40 - (point[key] / peak.value) * 38
-      return `${x.toFixed(2)},${y.toFixed(2)}`
+const nodeRanking = computed(() => nodeTotals.value.slice(0, 20))
+
+const renderCharts = () => {
+  const timeLabels = points.value.map((point) =>
+    new Date(point.t * 1000).toLocaleTimeString(),
+  )
+
+  if (ratesChartRef.value) {
+    ratesChart ??= echarts.init(ratesChartRef.value)
+    ratesChart.setOption({
+      animation: false,
+      grid: { left: 56, right: 12, top: 12, bottom: 24 },
+      xAxis: { type: 'category', data: timeLabels, axisLabel: { fontSize: 10 } },
+      yAxis: {
+        type: 'value',
+        axisLabel: { fontSize: 10, formatter: (v: number) => prettyBytesHelper(v) },
+        splitLine: { lineStyle: { opacity: 0.3 } },
+      },
+      series: [
+        {
+          name: '↓',
+          type: 'line',
+          data: points.value.map((point) => point.down),
+          showSymbol: false,
+          smooth: true,
+          lineStyle: { width: 1.5 },
+        },
+        {
+          name: '↑',
+          type: 'line',
+          data: points.value.map((point) => point.up),
+          showSymbol: false,
+          smooth: true,
+          lineStyle: { width: 1.5 },
+        },
+      ],
+      tooltip: {
+        trigger: 'axis',
+        valueFormatter: (v: number) => `${prettyBytesHelper(v)}/s`,
+      },
     })
-    .join(' ')
+  }
+
+  if (nodesChartRef.value) {
+    nodesChart ??= echarts.init(nodesChartRef.value)
+    const top = nodeRanking.value
+    const legend = top.map((row) => row.tag)
+    nodesChart.setOption({
+      animation: false,
+      grid: { left: 56, right: 12, top: 28, bottom: 24 },
+      legend: { data: legend, type: 'scroll', textStyle: { fontSize: 10 } },
+      xAxis: { type: 'category', data: timeLabels, axisLabel: { fontSize: 10 } },
+      yAxis: {
+        type: 'value',
+        axisLabel: { fontSize: 10, formatter: (v: number) => prettyBytesHelper(v) },
+        splitLine: { lineStyle: { opacity: 0.3 } },
+      },
+      series: top.map((row) => ({
+        name: row.tag,
+        type: 'bar',
+        stack: 'down',
+        barMaxWidth: 18,
+        data: points.value.map((point) => point.out?.[row.tag] ?? 0),
+      })),
+      tooltip: {
+        trigger: 'axis',
+        valueFormatter: (v: number) => prettyBytesHelper(v),
+      },
+    })
+  }
 }
 
-const upPath = computed(() => pathOf('up'))
-const downPath = computed(() => pathOf('down'))
+watch([points, loading], () => {
+  if (loading.value) return
+  void nextTick(renderCharts)
+})
+
+const onResize = () => {
+  ratesChart?.resize()
+  nodesChart?.resize()
+}
 
 const summaryCards = computed(() => [
   { label: '↓ peak', value: prettyBytesHelper(summary.value['down_peak'] ?? 0) + '/s' },
@@ -144,5 +240,14 @@ const summaryCards = computed(() => [
   { label: '↑ avg', value: prettyBytesHelper(summary.value['up_avg'] ?? 0) + '/s' },
 ])
 
-onMounted(reload)
+onMounted(() => {
+  window.addEventListener('resize', onResize)
+  reload()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
+  ratesChart?.dispose()
+  nodesChart?.dispose()
+})
 </script>

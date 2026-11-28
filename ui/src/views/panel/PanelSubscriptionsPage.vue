@@ -71,7 +71,29 @@
             <p class="truncate font-medium">{{ sub.name || sub.url }}</p>
             <p class="text-base-content/50 truncate font-mono text-xs">{{ sub.url }}</p>
           </div>
-          <div class="flex flex-none gap-1">
+          <div class="flex flex-none items-center gap-1">
+            <input
+              type="checkbox"
+              class="toggle toggle-xs"
+              :checked="sub.enabled"
+              :title="t('panelSubsEnabled')"
+              :disabled="busy"
+              @change="setEnabled(sub, ($event.target as HTMLInputElement).checked)"
+            />
+            <button
+              class="btn btn-xs"
+              :disabled="busy"
+              @click="showQr(sub)"
+            >
+              {{ t('panelSubsQr') }}
+            </button>
+            <button
+              class="btn btn-xs"
+              :disabled="busy"
+              @click="toggleChips(sub)"
+            >
+              {{ t('panelSubsChips') }}
+            </button>
             <button
               class="btn btn-xs"
               :disabled="busy"
@@ -109,6 +131,24 @@
           </label>
         </div>
         <div
+          v-if="chipsFor(sub.id).length"
+          class="mt-2 flex flex-wrap gap-1"
+        >
+          <span
+            v-for="(chip, index) in chipsFor(sub.id).slice(0, 12)"
+            :key="index"
+            class="badge badge-ghost badge-sm font-mono"
+          >
+            {{ chip.label }}<span class="text-base-content/40"> · {{ chip.type }}</span>
+          </span>
+          <span
+            v-if="chipsFor(sub.id).length > 12"
+            class="badge badge-ghost badge-sm"
+          >
+            +{{ chipsFor(sub.id).length - 12 }}
+          </span>
+        </div>
+        <div
           v-if="sub.userinfo && (sub.userinfo.total ?? 0) > 0"
           class="mt-2"
         >
@@ -127,6 +167,38 @@
         </div>
       </div>
     </div>
+
+    <dialog
+      :class="qrOpen ? 'modal-open' : ''"
+      class="modal"
+    >
+      <div class="modal-box">
+        <h3 class="text-lg font-medium">{{ t('panelSubsQr') }}</h3>
+        <div
+          class="mt-4 grid place-items-center"
+          v-html="qrSvg"
+        />
+        <p class="text-base-content/50 mt-3 truncate font-mono text-xs">{{ qrUrl }}</p>
+        <div class="modal-action">
+          <button
+            class="btn btn-sm"
+            @click="qrOpen = false"
+          >
+            {{ t('close') }}
+          </button>
+          <button
+            class="btn btn-primary btn-sm"
+            @click="copyQr"
+          >
+            {{ t('panelSubsCopyUrl') }}
+          </button>
+        </div>
+      </div>
+      <div
+        class="modal-backdrop"
+        @click="qrOpen = false"
+      />
+    </dialog>
   </div>
 </template>
 
@@ -135,7 +207,9 @@ import {
   addSubscription,
   applySubscriptions,
   deleteSubscription,
+  fetchSubNodes,
   fetchSubscriptions,
+  panelErrorMessage,
   scheduleSubscription,
   updateAllSubscriptions,
   updateSubscription,
@@ -143,7 +217,7 @@ import {
 } from '@/api/panel'
 import { showNotification } from '@/helper/notification'
 import { prettyBytesHelper, fromNow } from '@/helper/utils'
-import { panelErrorMessage } from '@/api/panel'
+import { renderSVG } from 'uqr'
 import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 
@@ -153,6 +227,55 @@ const loading = ref(true)
 const busy = ref(false)
 const formName = ref('')
 const formUrl = ref('')
+const chipsCache = ref<Record<string, Array<{ label: string; type: string }>>>({})
+const qrOpen = ref(false)
+const qrUrl = ref('')
+const qrSvg = ref('')
+
+const chipsFor = (id: string) => chipsCache.value[id] ?? []
+
+const toggleChips = async (sub: Subscription) => {
+  if (chipsFor(sub.id).length) {
+    const next = { ...chipsCache.value }
+    delete next[sub.id]
+    chipsCache.value = next
+    return
+  }
+  try {
+    const { data } = await fetchSubNodes(sub.id)
+    chipsCache.value = {
+      ...chipsCache.value,
+      [sub.id]: (data.nodes ?? []).map((node) => ({
+        label: String(node.tag ?? node.name ?? '?'),
+        type: String(node.type ?? ''),
+      })),
+    }
+  } catch (err: unknown) {
+    showNotification({
+      content: `${t('panelActionFailed')}: ${panelErrorMessage(err)}`,
+      type: 'alert-error',
+      timeout: 6000,
+    })
+  }
+}
+
+const showQr = (sub: Subscription) => {
+  qrUrl.value = sub.url
+  qrSvg.value = renderSVG(sub.url, { border: 1 })
+  qrOpen.value = true
+}
+
+const copyQr = async () => {
+  await navigator.clipboard.writeText(qrUrl.value)
+  showNotification({ content: t('panelSubsCopied'), type: 'alert-success' })
+}
+
+const setEnabled = async (sub: Subscription, enabled: boolean) => {
+  await guard(
+    () => scheduleSubscription(sub.id, sub.update_interval, enabled),
+    t('panelSubsScheduled'),
+  )
+}
 
 const reload = async () => {
   loading.value = true
