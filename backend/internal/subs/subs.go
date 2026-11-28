@@ -895,30 +895,60 @@ func orAny(value, fallback any) any {
 type Scheduler struct {
 	Subs *Subscriptions
 	S    *settings.Settings
+
+	startOnce sync.Once
+	stopOnce  sync.Once
+	stop      chan struct{}
+	wg        sync.WaitGroup
 }
 
 // Start launches the background loop.
 func (s *Scheduler) Start() {
-	if s.S.DryRun {
+	if s == nil || s.S == nil || s.Subs == nil || s.S.DryRun {
 		return
 	}
-	go func() {
-		tick := time.Duration(s.S.Int("subscription_scheduler_tick", 30)) * time.Second
-		if tick < 5*time.Second {
-			tick = 5 * time.Second
-		}
-		for {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						logf("订阅自动更新出错：%v", r)
-					}
+	s.startOnce.Do(func() {
+		s.stop = make(chan struct{})
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			tick := time.Duration(s.S.Int("subscription_scheduler_tick", 30)) * time.Second
+			if tick < 5*time.Second {
+				tick = 5 * time.Second
+			}
+			for {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							logf("订阅自动更新出错：%v", r)
+						}
+					}()
+					s.Subs.RunDue()
 				}()
-				s.Subs.RunDue()
-			}()
-			time.Sleep(tick)
+				timer := time.NewTimer(tick)
+				select {
+				case <-s.stop:
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		}()
+	})
+}
+
+// Stop requests shutdown and waits for the active update cycle to finish.
+func (s *Scheduler) Stop() {
+	if s == nil {
+		return
+	}
+	s.startOnce.Do(func() {})
+	s.stopOnce.Do(func() {
+		if s.stop != nil {
+			close(s.stop)
 		}
-	}()
+	})
+	s.wg.Wait()
 }
 
 func logf(format string, args ...any) {

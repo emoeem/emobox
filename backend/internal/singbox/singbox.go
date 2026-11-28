@@ -58,7 +58,11 @@ func New(s *settings.Settings, svc *systemd.Service) *Manager {
 // BackupDir ensures and returns <config dir>/backups.
 func (m *Manager) BackupDir() string {
 	dir := filepath.Join(filepath.Dir(m.S.SingBoxConfigPath()), "backups")
-	_ = os.MkdirAll(dir, 0o755)
+	if err := os.MkdirAll(dir, 0o700); err == nil {
+		// Config backups contain API secrets and outbound credentials. Enforce
+		// the private mode even when the directory already existed.
+		_ = os.Chmod(dir, 0o700)
+	}
 	return dir
 }
 
@@ -101,20 +105,45 @@ func (m *Manager) Backup(reason string) string {
 	if _, err := os.Stat(src); err != nil {
 		return ""
 	}
-	name := fmt.Sprintf("config.%s.%s.json",
-		time.Now().Format("20060102-150405"),
-		truncate(reasonSanitizer.ReplaceAllString(reason, "-"), 24),
-	)
-	dst := filepath.Join(m.BackupDir(), name)
+	stamp := time.Now().Format("20060102-150405")
+	safeReason := truncate(reasonSanitizer.ReplaceAllString(reason, "-"), 24)
+	if safeReason == "" {
+		safeReason = "change"
+	}
 	raw, err := os.ReadFile(src)
 	if err != nil {
 		return ""
 	}
-	if err := os.WriteFile(dst, raw, fileModeOf(src)); err != nil {
-		return ""
+	// Keep the public filename contract while avoiding same-second backup
+	// collisions (which previously overwrote the earlier recovery point).
+	for suffix := 1; suffix < 1000; suffix++ {
+		reasonPart := safeReason
+		if suffix > 1 {
+			reasonPart = truncate(fmt.Sprintf("%s-%d", safeReason, suffix), 64)
+		}
+		name := fmt.Sprintf("config.%s.%s.json", stamp, reasonPart)
+		dst := filepath.Join(m.BackupDir(), name)
+		file, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return ""
+		}
+		_, writeErr := file.Write(raw)
+		if writeErr == nil {
+			writeErr = file.Sync()
+		}
+		closeErr := file.Close()
+		if writeErr != nil || closeErr != nil {
+			_ = os.Remove(dst)
+			return ""
+		}
+		_ = os.Chmod(dst, 0o600)
+		m.pruneBackups()
+		return name
 	}
-	m.pruneBackups()
-	return name
+	return ""
 }
 
 func fileModeOf(path string) os.FileMode {
@@ -253,11 +282,22 @@ func (m *Manager) apply(cfg *jsonx.OrderMap, text, reason string, restart bool) 
 		return errResult(fmt.Sprintf("配置校验未通过，未做任何改动：%s", msg))
 	}
 
+	target := m.S.SingBoxConfigPath()
+	previous := ""
+	if !m.S.DryRun {
+		raw, readErr := os.ReadFile(target)
+		if readErr != nil {
+			return errResult(fmt.Sprintf("无法读取当前配置，未做任何改动：%v", readErr))
+		}
+		previous = string(raw)
+	}
 	backupName := ""
 	if !m.S.DryRun {
 		backupName = m.Backup(reason)
+		if backupName == "" {
+			return errResult("无法创建配置备份，未做任何改动")
+		}
 	}
-	target := m.S.SingBoxConfigPath()
 	if m.S.DryRun {
 		dry, err := os.CreateTemp("", "sing-box-panel-dryrun-*.json")
 		if err != nil {
@@ -272,19 +312,10 @@ func (m *Manager) apply(cfg *jsonx.OrderMap, text, reason string, restart bool) 
 		return okResult(fmt.Sprintf("[dry-run] 校验通过，已写入 %s（未重启）", dryPath), "")
 	}
 
-	previous := ""
-	if raw, err := os.ReadFile(target); err == nil {
-		previous = string(raw)
-	}
-	// Keep whatever mode the live config had (sing-box may run as a different
-	// user), but never leave it writable by group or other.
-	mode := fileModeOf(target) &^ 0o022
-	tmp := target + ".panel-tmp"
-	if err := os.WriteFile(tmp, []byte(text), mode); err != nil {
-		return errResult(err.Error())
-	}
-	_ = os.Chmod(tmp, mode)
-	if err := os.Rename(tmp, target); err != nil {
+	// Configs contain credentials: preserve owner permissions but remove all
+	// group/other access from the replacement.
+	mode := fileModeOf(target) &^ 0o077
+	if err := writeAtomic(target, []byte(text), mode); err != nil {
 		return errResult(err.Error())
 	}
 
@@ -316,12 +347,56 @@ func (m *Manager) apply(cfg *jsonx.OrderMap, text, reason string, restart bool) 
 }
 
 func (m *Manager) rollback(previous, why, backupName string) *jsonx.OrderMap {
-	if previous != "" {
-		if err := os.WriteFile(m.S.SingBoxConfigPath(), []byte(previous), fileModeOf(m.S.SingBoxConfigPath())&^0o022); err == nil {
-			_, _, _ = sysutil.Run("systemctl", []string{"restart", m.S.String("service")}, 60*time.Second)
-		}
+	if previous == "" {
+		return errResult(fmt.Sprintf("%s；原配置内容不可用，无法自动回滚（备份 %s）", why, orStr(backupName, "无")))
 	}
-	return errResult(fmt.Sprintf("%s；已回滚到应用前的配置（备份 %s）", why, orStr(backupName, "无")))
+	if err := writeAtomic(m.S.SingBoxConfigPath(), []byte(previous), fileModeOf(m.S.SingBoxConfigPath())&^0o077); err != nil {
+		return errResult(fmt.Sprintf("%s；回滚配置写入失败：%v（备份 %s）", why, err, orStr(backupName, "无")))
+	}
+	if rc, output, errText := sysutil.Run("systemctl", []string{"restart", m.S.String("service")}, 60*time.Second); rc != 0 {
+		return errResult(fmt.Sprintf("%s；配置文件已恢复，但服务回滚重启失败：%s（备份 %s）", why, orCode(firstNonEmpty(errText, output), rc), orStr(backupName, "无")))
+	}
+	return errResult(fmt.Sprintf("%s；配置文件已恢复到应用前版本（备份 %s）", why, orStr(backupName, "无")))
+}
+
+// writeAtomic writes beside the destination, fsyncs the new file, then
+// atomically renames it into place. A fixed temporary filename could be
+// followed through a symlink or left stale after a crash; CreateTemp avoids
+// both problems and the directory sync makes the rename durable on Linux.
+func writeAtomic(target string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(target)
+	file, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := file.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	if err := file.Chmod(mode); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return err
+	}
+	directory, err := os.Open(dir)
+	if err == nil {
+		_ = directory.Sync()
+		_ = directory.Close()
+	}
+	// The rename has committed. A directory fsync failure affects crash
+	// durability but must not be reported as though the config was untouched.
+	return nil
 }
 
 // Restore applies a backup by name. The name is validated first: it is fed to

@@ -1,15 +1,19 @@
 <template>
-  <div class="p-4">
-    <h1 class="mb-4 text-xl font-medium">{{ t('panel-service') }}</h1>
+  <div class="panel-page">
+    <header class="panel-page-header">
+      <div>
+        <h1>{{ t('panel-service') }}</h1>
+        <p class="panel-page-subtitle">服务控制、配置校验、原子应用与备份恢复</p>
+      </div>
+      <span
+        class="badge"
+        :class="serviceActive ? 'badge-success' : 'badge-error'"
+        >{{ serviceActive ? t('panelServiceActive') : t('panelServiceInactive') }}</span
+      >
+    </header>
 
     <div class="card bg-base-100 border-base-300 mb-4 border p-4">
       <div class="flex flex-wrap items-center gap-2">
-        <span
-          class="badge"
-          :class="serviceActive ? 'badge-success' : 'badge-error'"
-        >
-          {{ serviceActive ? t('panelServiceActive') : t('panelServiceInactive') }}
-        </span>
         <button
           v-for="action in ['start', 'stop', 'restart', 'reload']"
           :key="action"
@@ -31,7 +35,21 @@
     <div class="card bg-base-100 border-base-300 mb-4 border p-4">
       <div class="mb-2 flex items-center justify-between">
         <h2 class="font-medium">{{ t('panelServiceConfig') }}</h2>
-        <div class="flex gap-1">
+        <div class="flex flex-wrap gap-1">
+          <button
+            class="btn btn-xs"
+            :disabled="busy || !configText"
+            @click="formatConfig"
+          >
+            格式化
+          </button>
+          <button
+            class="btn btn-xs"
+            :disabled="busy || !configText"
+            @click="copyConfig"
+          >
+            复制
+          </button>
           <button
             class="btn btn-xs"
             :disabled="busy"
@@ -55,12 +73,19 @@
           </button>
         </div>
       </div>
-      <textarea
+      <JsonConfigEditor
         v-model="configText"
-        class="textarea textarea-bordered w-full font-mono text-xs"
-        rows="14"
-        spellcheck="false"
+        :disabled="busy"
       />
+      <div class="text-base-content/45 mt-2 flex items-center justify-between gap-2 text-xs">
+        <span>{{ configText.split('\n').length }} 行 · JSON 配置</span>
+        <span
+          v-if="configDirty"
+          class="text-warning"
+          >存在未保存修改</span
+        >
+        <span v-else>与磁盘配置一致</span>
+      </div>
       <p
         v-if="validateResult"
         class="mt-2 text-xs"
@@ -115,7 +140,18 @@
 </template>
 
 <script setup lang="ts">
-import { backupConfig, controlService, fetchConfig, fetchJournal, panelErrorMessage, restoreConfig, saveConfig, validateConfig } from '@/api/panel'
+import JsonConfigEditor from '@/components/panel/JsonConfigEditor.vue'
+import {
+  assertPanelSuccess,
+  backupConfig,
+  controlService,
+  fetchConfig,
+  fetchJournal,
+  panelErrorMessage,
+  restoreConfig,
+  saveConfig,
+  validateConfig,
+} from '@/api/panel'
 import { showNotification } from '@/helper/notification'
 import { fetchPanelState } from '@/api/panel'
 import { computed, onMounted, ref } from 'vue'
@@ -129,6 +165,8 @@ const journal = ref<string[]>([])
 const validateResult = ref('')
 const validateOk = ref(false)
 const serviceState = ref<Record<string, unknown>>({})
+const savedConfigText = ref('')
+const configDirty = computed(() => configText.value !== savedConfigText.value)
 
 const serviceActive = computed(() => !!serviceState.value['active'])
 const serviceError = computed(() => String(serviceState.value['error'] ?? ''))
@@ -136,13 +174,14 @@ const serviceError = computed(() => String(serviceState.value['error'] ?? ''))
 const reloadConfig = async () => {
   const { data } = await fetchConfig()
   configText.value = data.text ?? ''
+  savedConfigText.value = configText.value
   backups.value = data.backups ?? []
 }
 
 const reloadJournal = async () => {
   const { data } = await fetchJournal({ limit: 50 })
-  journal.value = (data.entries ?? []).map(
-    (entry: Record<string, unknown>) => `${entry.time ?? ''} ${entry.message ?? ''}`.trim(),
+  journal.value = (data.entries ?? []).map((entry) =>
+    `${entry.t ? new Date(Number(entry.t) * 1000).toLocaleString() : ''} ${entry.title ?? ''}${entry.detail ? ' — ' + entry.detail : ''}`.trim(),
   )
 }
 
@@ -154,7 +193,8 @@ const reloadService = async () => {
 const guard = async (action: () => Promise<unknown>, successText: string) => {
   busy.value = true
   try {
-    await action()
+    const response = await action()
+    if (response && typeof response === 'object' && 'data' in response) assertPanelSuccess(response as { data: unknown })
     showNotification({ content: successText, type: 'alert-success' })
     await Promise.all([reloadConfig(), reloadJournal(), reloadService()])
   } catch (err: unknown) {
@@ -185,11 +225,34 @@ const validate = async () => {
   }
 }
 
+const formatConfig = () => {
+  try {
+    configText.value = JSON.stringify(JSON.parse(configText.value), null, 2)
+    validateResult.value = 'JSON 格式化完成，尚未应用'
+    validateOk.value = true
+  } catch (err) {
+    validateResult.value = err instanceof Error ? err.message : String(err)
+    validateOk.value = false
+  }
+}
+
+const copyConfig = async () => {
+  try {
+    await navigator.clipboard.writeText(configText.value)
+    showNotification({ content: '配置已复制', type: 'alert-success' })
+  } catch (err) {
+    showNotification({ content: panelErrorMessage(err), type: 'alert-error' })
+  }
+}
+
 const backup = () => guard(() => backupConfig(), t('panelServiceBackedUp'))
 
 const save = () => guard(() => saveConfig(configText.value), t('panelServiceApplied'))
 
-const restore = (name: string) => guard(() => restoreConfig({ name }), t('panelServiceRestored'))
+const restore = (name: string) => {
+  if (!window.confirm(`确认恢复备份 ${name}？当前配置会先备份，然后替换并应用。`)) return
+  return guard(() => restoreConfig({ name }), t('panelServiceRestored'))
+}
 
 onMounted(async () => {
   try {

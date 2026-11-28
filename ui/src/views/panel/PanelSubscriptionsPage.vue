@@ -1,7 +1,10 @@
 <template>
-  <div class="p-4">
-    <div class="mb-4 flex items-center justify-between">
-      <h1 class="text-xl font-medium">{{ t('panel-subscriptions') }}</h1>
+  <div class="panel-page">
+    <header class="panel-page-header">
+      <div>
+        <h1>{{ t('panel-subscriptions') }}</h1>
+        <p class="panel-page-subtitle">管理订阅源、更新计划、流量额度和节点变更</p>
+      </div>
       <div class="flex gap-2">
         <button
           class="btn btn-sm"
@@ -18,10 +21,27 @@
           {{ t('panelSubsApply') }}
         </button>
       </div>
-    </div>
+    </header>
+
+    <section class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div class="panel-kpi">
+        <p class="panel-kpi-label">订阅总数</p>
+        <p class="panel-kpi-value">{{ subs.length }}</p>
+      </div>
+      <div class="panel-kpi">
+        <p class="panel-kpi-label">已启用</p>
+        <p class="panel-kpi-value">{{ subs.filter((item) => item.enabled).length }}</p>
+      </div>
+      <div class="panel-kpi col-span-2 sm:col-span-1">
+        <p class="panel-kpi-label">节点总数</p>
+        <p class="panel-kpi-value">
+          {{ subs.reduce((sum, item) => sum + (item.node_count || 0), 0) }}
+        </p>
+      </div>
+    </section>
 
     <form
-      class="card bg-base-100 border-base-300 mb-4 border p-4"
+      class="card mb-4 p-4"
       @submit.prevent="add"
     >
       <div class="flex flex-col gap-2 sm:flex-row">
@@ -64,14 +84,14 @@
       <div
         v-for="sub in subs"
         :key="sub.id"
-        class="card bg-base-100 border-base-300 border p-4"
+        class="card p-4"
       >
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <p class="truncate font-medium">{{ sub.name || sub.url }}</p>
             <p class="text-base-content/50 truncate font-mono text-xs">{{ sub.url }}</p>
           </div>
-          <div class="flex flex-none items-center gap-1">
+          <div class="flex flex-none flex-wrap items-center justify-end gap-1">
             <input
               type="checkbox"
               class="toggle toggle-xs"
@@ -161,7 +181,8 @@
             {{ prettyBytesHelper((sub.userinfo.upload ?? 0) + (sub.userinfo.download ?? 0)) }} /
             {{ prettyBytesHelper(sub.userinfo.total ?? 0) }}
             <template v-if="(sub.userinfo.expire ?? 0) > 0">
-              · {{ t('panelSubsExpire') }}: {{ new Date((sub.userinfo.expire ?? 0) * 1000).toLocaleDateString() }}
+              · {{ t('panelSubsExpire') }}:
+              {{ new Date((sub.userinfo.expire ?? 0) * 1000).toLocaleDateString() }}
             </template>
           </p>
         </div>
@@ -204,6 +225,7 @@
 
 <script setup lang="ts">
 import {
+  assertPanelSuccess,
   addSubscription,
   applySubscriptions,
   deleteSubscription,
@@ -290,7 +312,8 @@ const reload = async () => {
 const guard = async (action: () => Promise<unknown>, successText: string) => {
   busy.value = true
   try {
-    await action()
+    const response = await action()
+    if (response && typeof response === 'object' && 'data' in response) assertPanelSuccess(response as { data: unknown })
     showNotification({ content: successText, type: 'alert-success' })
     await reload()
   } catch (err: unknown) {

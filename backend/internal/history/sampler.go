@@ -23,22 +23,27 @@ type Sampler struct {
 	S     *settings.Settings
 	Store *Store
 
-	mu          sync.Mutex
-	minuteUp    uint64
-	minuteDown  uint64
-	minuteStart time.Time
-	minuteOut   map[string]uint64
-	outTotals   map[string]uint64
-	outSeen     map[string]uint64
-	cpuLast     cpuTimes
-	cpuPercent  float64
-	cpuSeen     bool
+	mu             sync.Mutex
+	minuteUp       uint64
+	minuteDown     uint64
+	minuteSamples  uint64
+	minuteUpPeak   uint64
+	minuteDownPeak uint64
+	minuteStart    time.Time
+	minuteOut      map[string]uint64
+	outTotals      map[string]uint64
+	outSeen        map[string]uint64
+	cpuLast        cpuTimes
+	cpuPercent     float64
+	cpuSeen        bool
 
 	client       *http.Client
 	compactEvery time.Duration
 	lastCompact  time.Time
 	stop         chan struct{}
 	once         sync.Once
+	startOnce    sync.Once
+	wg           sync.WaitGroup
 }
 
 type cpuTimes struct {
@@ -86,15 +91,26 @@ func (sp *Sampler) Ready() bool {
 // Start launches the 1s collection goroutine. Dry-run never starts (no
 // Clash guarantee, and tests would hit the network).
 func (sp *Sampler) Start() {
-	if sp.S.DryRun {
+	if sp == nil || sp.S == nil || sp.S.DryRun {
 		return
 	}
-	go sp.loop()
+	sp.startOnce.Do(func() {
+		sp.wg.Add(1)
+		go func() {
+			defer sp.wg.Done()
+			sp.loop()
+		}()
+	})
 }
 
 // Stop terminates the loop.
 func (sp *Sampler) Stop() {
+	if sp == nil {
+		return
+	}
+	sp.startOnce.Do(func() {})
 	sp.once.Do(func() { close(sp.stop) })
+	sp.wg.Wait()
 }
 
 func (sp *Sampler) loop() {
@@ -122,6 +138,13 @@ func (sp *Sampler) tick() {
 		sp.mu.Lock()
 		sp.minuteUp += up
 		sp.minuteDown += down
+		sp.minuteSamples++
+		if up > sp.minuteUpPeak {
+			sp.minuteUpPeak = up
+		}
+		if down > sp.minuteDownPeak {
+			sp.minuteDownPeak = down
+		}
 		sp.mu.Unlock()
 	}
 	sp.sampleCPU()
@@ -138,10 +161,8 @@ func (sp *Sampler) maybeRotate(now time.Time) {
 		return
 	}
 	sample := Sample{
-		T:    sp.minuteStart.Unix(),
-		Up:   sp.minuteUp,
-		Down: sp.minuteDown,
-		CPU:  sp.cpuPercent,
+		T: sp.minuteStart.Unix(), Up: sp.minuteUp, Down: sp.minuteDown,
+		Samples: sp.minuteSamples, UpPeak: sp.minuteUpPeak, DownPeak: sp.minuteDownPeak, CPU: sp.cpuPercent,
 	}
 	// Per-minute outbound deltas: diff the totals snapshot against the
 	// previous minute's so the JSONL holds per-minute (not cumulative) values.
@@ -154,6 +175,9 @@ func (sp *Sampler) maybeRotate(now time.Time) {
 	sp.minuteStart = bucket
 	sp.minuteUp = 0
 	sp.minuteDown = 0
+	sp.minuteSamples = 0
+	sp.minuteUpPeak = 0
+	sp.minuteDownPeak = 0
 	sp.mu.Unlock()
 
 	if len(current) > 0 {
@@ -169,7 +193,9 @@ func (sp *Sampler) maybeRotate(now time.Time) {
 		}
 		sample.Out = out
 	}
-	sp.Store.Append(sample)
+	if sample.Samples > 0 {
+		sp.Store.Append(sample)
+	}
 
 	if time.Since(sp.lastCompact) >= sp.compactEvery {
 		sp.lastCompact = time.Now()

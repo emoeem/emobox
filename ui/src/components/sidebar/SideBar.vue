@@ -6,6 +6,17 @@
     @transitionend="handleTransitionEnd"
   >
     <div :class="twMerge('flex h-full flex-col gap-2', isSidebarCollapsed ? 'w-18 px-0' : 'w-60')">
+      <button
+        type="button"
+        class="border-base-300/50 bg-base-100/60 text-base-content/65 hover:bg-base-100 flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm transition-colors"
+        :class="isSidebarCollapsed ? 'mx-auto w-10 justify-center px-0' : 'w-full'"
+        title="全局搜索（Ctrl K / ⌘ K）"
+        aria-label="全局搜索"
+        @click="openGlobalSearch"
+      >
+        <MagnifyingGlassIcon class="h-4 w-4 shrink-0" />
+        <template v-if="!isSidebarCollapsed"><span class="flex-1 text-left">搜索页面、节点…</span><kbd class="kbd kbd-xs">⌘ K</kbd></template>
+      </button>
       <NavMenu
         ref="navMenuRef"
         class="flex-1"
@@ -42,6 +53,7 @@ import { isSidebarCollapsed, showStatisticsWhenSidebarCollapsed } from '@/store/
 import { panelState } from '@/assembly/panel'
 import { twMerge } from 'tailwind-merge'
 import { computed, ref } from 'vue'
+import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import OverviewCarousel from './OverviewCarousel.vue'
@@ -66,6 +78,8 @@ const navItems = computed<NavMenuItem[]>(() =>
     to: { name: r },
   })),
 )
+
+const openGlobalSearch = () => window.dispatchEvent(new Event('emobox:open-command-palette'))
 
 const handleTransitionEnd = (e: TransitionEvent) => {
   if (e.target !== sidebarRef.value || e.propertyName !== 'width') return

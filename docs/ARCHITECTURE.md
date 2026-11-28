@@ -1,81 +1,107 @@
-# Architecture & kernel adapter boundary
+# emobox architecture
 
-FlClash Web Panel (package name `@emoeem/dracpanel`) is a single-page React application. It ships no backend of its own;
-instead it speaks to three services that own the privileged work. This document
-records which client talks to which service, what each layer may do, and how
-capability degradation works — the contract every view must go through.
+## Product shape
+
+emobox is a single-host management panel for sing-box. The repository contains
+one Go HTTP service and one Vue 3 dashboard. The production UI is built by
+Vite and embedded into the Go executable with `go:embed`; there is no
+production dependency on the former Python `sing-box-panel` service or a
+separate React application.
 
 ## Runtime topology
 
+```text
+Browser
+  │ same-origin HTTP
+  ▼
+emobox (Go, normally 127.0.0.1:9096)
+  ├─ /api/*       authenticated management API
+  ├─ static UI    embedded Vite dist; optional ui_dir override
+  ├─ settings     panel config, token and state directory
+  ├─ singbox      validate → backup → atomic replace → reload/restart
+  │               → health check → rollback
+  ├─ subs         subscription fetch/parse/apply and scheduler
+  ├─ systemd      sing-box service lifecycle and health checks
+  ├─ ebpf         per-application policy integration
+  ├─ history      traffic/system history sampler
+  ├─ dnslog       journal-backed DNS query records
+  ├─ dnsprobe     upstream DNS latency probes
+  ├─ geoip        local MaxMind database lookups
+  └─ clashapi     loopback Clash API proxy/client
+       │
+       ├─ sing-box config file
+       ├─ systemd / sing-box executable
+       └─ sing-box Clash API (default http://127.0.0.1:9090)
 ```
-Browser (React SPA, this repo)
-  │
-  ├─ sing-box-panel  (127.0.0.1:9096, external Python service)
-  │    privileged management API, same-origin /api/*, X-Panel-Token auth
-  │    · subscriptions (fetch + merge, SSRF-guarded server side)
-  │    · config read/validate/apply/backup/restore (atomic, rollback)
-  │    · systemd service start/stop/restart/reload
-  │    · eBPF takeover policy, GeoIP lookups, panel logs
-  │
-  ├─ sing-box native API  (127.0.0.1:9091, services[type=api])
-  │    Connect/gRPC-Web over HTTP (proto/daemon/started_service.proto)
-  │    · server-side streams: status/traffic, groups, outbounds, logs,
-  │      connections, clash mode, service status
-  │    · unary: URLTest, SelectOutbound, SetClashMode, CloseConnection(s),
-  │      GetStartedAt, GetVersion, GetDeprecatedWarnings
-  │
-  └─ sing-box Clash API  (e.g. 127.0.0.1:9190, experimental.clash_api)
-       REST, browser-direct
-       · /dns/query, /cache/dns/flush, /cache/fakeip/flush
-       · /proxies/{tag}/delay, /group/{tag}/delay
-```
 
-## Clients (`src/api/`)
+The dependency graph is assembled in `backend/internal/bootstrap`. Both the
+production entry point and tests should use this builder so optional
+subsystems are wired consistently.
 
-| Client | File | Talks to | Notes |
-| --- | --- | --- | --- |
-| Panel | `panel.ts` | sing-box-panel | Auth via `X-Panel-Token`; fails fast with `PanelUnavailableError` when no token is configured (direct mode). 401 raises the `panel-auth-error` window event, which bounces every tab to the gate. |
-| Native | `daemon.ts` | sing-box API service | `StreamStore` based; exponential backoff, ref-counted subscriptions, reset-on-reconnect for closed-connection state. |
-| Clash | `clash.ts` | sing-box Clash API | Endpoint resolution: panel mode reads it from `/api/state`; direct mode reads `clashUrl`/`clashSecret` from the active server entry. 30 s cache. |
-| Transport | `websocket.ts`, `bidirectional.ts` | native API | gRPC-WebSocket fallback used by `openBidirectionalStream` (kept for protocol parity with the sing-box client). |
+## Backend modules
 
-**Rule:** views never call `fetch` against a kernel endpoint directly. All
-kernel access goes through these clients so capability probing, error
-normalisation, and auth live in exactly one place per service.
+| Package | Responsibility |
+| --- | --- |
+| `cmd/emobox` | CLI flags, process lifecycle, HTTP server |
+| `internal/httpapi` | API routes, token authentication, static UI |
+| `internal/settings` | panel settings, token lifecycle, sing-box config access |
+| `internal/singbox` | config validation, backups, apply/reload/rollback |
+| `internal/subs` | subscription persistence, fetching, parsing and scheduling |
+| `internal/systemd` | service status, reload/restart and health checks |
+| `internal/ebpf` | eBPF policy model and config integration |
+| `internal/history` | persisted samples and background sampler |
+| `internal/dnslog`, `internal/dnsprobe` | DNS query history and upstream probes |
+| `internal/geoip` | local MMDB lookup |
+| `internal/clashapi` | Clash API requests |
+| remaining `internal/*` | profiles, nodes, policy, notifications, system proxy and host utilities |
 
-## Panel capabilities & degradation
+The Go module deliberately keeps dependencies small. Before adding a package,
+check whether the standard library or an existing dependency already covers
+the use case.
 
-`panelCapabilities.ts` turns `PanelState.features` (or one-shot endpoint
-probes on older panels) into a `PanelCapabilities` value. Features the panel
-does not provide render as honest unavailable states, never as dead controls:
+## Frontend
 
-- No panel token (direct mode) → panel-backed dashboard cards hidden,
-  Profiles page shows an explicit empty state, Clash API comes from the
-  server entry instead of the panel.
-- Feature probed as missing → the affected control shows why and what
-  upgrades enable it.
+`ui/` is a Vue 3 + TypeScript + Vite application based on the
+[zashboard](https://github.com/Zephyruso/zashboard) codebase. Vue Router
+provides navigation with lazy-loaded route components; ECharts provides charts.
+The upstream baseline and local synchronization notes live in
+`ui/UPSTREAM.md`.
 
-The sing-box native API version (`makeCapabilities`) gates API-version-bound
-RPCs the same way.
+The frontend uses Vue Router for navigation and talks to emobox's same-origin
+`/api/*` routes for privileged panel operations. It also talks to the sing-box
+native/Clash APIs where the feature requires it; those API connections and
+their authentication/configuration remain separate from emobox's own token.
 
-## Security boundaries
+## Configuration and state
 
-- The panel owns every privileged operation (config writes, process control,
-  subscription fetching). The browser never gains file or process access.
-- Subscription URLs are fetched server-side by the panel with its own
-  SSRF guard; the UI only ever stores what the panel returns.
-- The native API and Clash API are loopback services; CORS allow-lists are
-  configured by `deploy/install.sh` (panel origin) or, in direct mode, by the
-  operator for the UI origin.
-- Tokens live in `localStorage` on the loopback origin only; the lock screen
-  clears them and cross-tab storage events keep other tabs in sync. The lock
-  is a convenience, not a security boundary (see SECURITY.md).
+- Panel configuration defaults to `/etc/emobox/panel.json`.
+- The state directory is restricted to mode `0700`; the panel token is stored
+  under `state_dir/token` with mode `0600`, unless `PANEL_TOKEN` is supplied.
+- The sing-box configuration path defaults to
+  `/etc/sing-box/config.json`.
+- Runtime state defaults to `/var/lib/emobox`.
+- Config backups are stored in a sibling `backups/` directory. The directory
+  and backup files are private because backups contain secrets.
+- The default listener is `127.0.0.1:9096`. Changing the listen address can
+  expose privileged management APIs to other machines.
 
-## Theme system
+## Build and release
 
-Design tokens live in `src/styles/globals.css` as CSS custom properties with
-a `data-palette` (dracula default; flclash/nord/catppuccin alternates kept) × `data-theme` (light | dark) matrix plus
-an AMOLED variant (`data-amoled`). Accent colors are preset blocks or a seed
-color expanded by `src/lib/tonalPalette.ts` (OKLCH-based, M3-style tones).
-`applyAppearance` in `app/context.tsx` is the single entry point; the
-pre-paint script in `index.html` mirrors it to avoid theme flashes.
+The supported local build sequence is:
+
+1. `cd ui && pnpm install --frozen-lockfile && pnpm lint && pnpm type-check && pnpm build`
+2. Stage `ui/dist/` into `backend/internal/httpapi/embed_ui/dist/`.
+3. `cd backend && go vet ./... && go test ./... && go build ./cmd/emobox`
+
+`make all` orchestrates UI staging and backend checks/build. CI validates the
+frontend without modifying source files, transfers the built UI artifact to
+the backend job, builds the production binary with the real dashboard embedded,
+and smoke-tests the HTTP server and embedded index page.
+
+## Operational boundaries
+
+emobox is currently a Linux/sing-box host management service. systemd,
+filesystem paths, eBPF integration and the sing-box executable are host
+interfaces, not portable abstractions. The HTTP server uses read-header,
+request-body and idle timeouts; long-lived streaming endpoints are why a global
+write timeout is not configured.

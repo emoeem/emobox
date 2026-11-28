@@ -249,13 +249,6 @@ import ConnectionsSettings from '@/components/settings/connections/ConnectionsSe
 import ZashboardSettings from '@/components/settings/general/ZashboardSettings.vue'
 import OverviewSettings from '@/components/settings/overview/OverviewSettings.vue'
 import ProxiesSettings from '@/components/settings/proxies/ProxiesSettings.vue'
-import PanelDnsPage from '@/views/panel/PanelDnsPage.vue'
-import PanelHistoryPage from '@/views/panel/PanelHistoryPage.vue'
-import PanelPolicyPage from '@/views/panel/PanelPolicyPage.vue'
-import PanelRouteTestPage from '@/views/panel/PanelRouteTestPage.vue'
-import PanelServicePage from '@/views/panel/PanelServicePage.vue'
-import PanelSettingsPage from '@/views/panel/PanelSettingsPage.vue'
-import PanelSubscriptionsPage from '@/views/panel/PanelSubscriptionsPage.vue'
 import SettingsCustomizationDialog from '@/components/settings/SettingsCustomizationDialog.vue'
 import SettingsSearch from '@/components/settings/SettingsSearch.vue'
 import type { ReachabilityStatus } from '@/composables/use-backend-reachability'
@@ -277,7 +270,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { useElementSize } from '@vueuse/core'
 import type { Component } from 'vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -327,13 +320,36 @@ const categoryComponents: Record<SETTINGS_MENU_KEY, Component> = {
   [SETTINGS_MENU_KEY.backend]: BackendSettings,
   [SETTINGS_MENU_KEY.proxies]: ProxiesSettings,
   [SETTINGS_MENU_KEY.connections]: ConnectionsSettings,
-  [SETTINGS_MENU_KEY.panelSubscriptions]: PanelSubscriptionsPage,
-  [SETTINGS_MENU_KEY.panelPolicy]: PanelPolicyPage,
-  [SETTINGS_MENU_KEY.panelService]: PanelServicePage,
-  [SETTINGS_MENU_KEY.panelHistory]: PanelHistoryPage,
-  [SETTINGS_MENU_KEY.panelDns]: PanelDnsPage,
-  [SETTINGS_MENU_KEY.panelBackend]: PanelSettingsPage,
-  [SETTINGS_MENU_KEY.panelRouteTest]: PanelRouteTestPage,
+  [SETTINGS_MENU_KEY.panelSubscriptions]: defineAsyncComponent(
+    () => import('@/views/panel/PanelSubscriptionsPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelPolicy]: defineAsyncComponent(
+    () => import('@/views/panel/PanelPolicyPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelService]: defineAsyncComponent(
+    () => import('@/views/panel/PanelServicePage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelHistory]: defineAsyncComponent(
+    () => import('@/views/panel/PanelHistoryPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelDns]: defineAsyncComponent(
+    () => import('@/views/panel/PanelDnsPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelBackend]: defineAsyncComponent(
+    () => import('@/views/panel/PanelSettingsPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelNodes]: defineAsyncComponent(
+    () => import('@/views/panel/PanelNodesPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelEvents]: defineAsyncComponent(
+    () => import('@/views/panel/PanelEventsPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelDoctor]: defineAsyncComponent(
+    () => import('@/views/panel/PanelDoctorPage.vue'),
+  ),
+  [SETTINGS_MENU_KEY.panelRouteTest]: defineAsyncComponent(
+    () => import('@/views/panel/PanelRouteTestPage.vue'),
+  ),
 }
 const allCategoryComponents: CategoryView[] = SETTINGS_CATEGORIES.map((category) => ({
   ...category,

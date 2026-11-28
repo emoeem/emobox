@@ -6,4 +6,4 @@
 - 前端 `ui/`：以 [Zephyruso/zashboard](https://github.com/Zephyruso/zashboard)（MIT）为基线修改，**多主题支持**：zashboard 既有主题体系全保留，新增 Dracula palette，默认主题可配置，AMOLED 可选；clash 原生页（代理/连接/规则/日志）保持上游行为，新增面板分组页面。
 - 产物：`go:embed` 把 UI dist 打进二进制，最终交付 **`/usr/bin/emobox` + `emobox.service`** 一个二进制一个单元；Arch 包在 [emoeem/pkgbuild](https://github.com/emoeem/pkgbuild) 的 `packages/emobox/`，替换旧 `sing-box-panel` + `dracpanel` 两包。
 
-当前状态：**规划中**。实施计划见 [docs/PLAN.md](docs/PLAN.md)。
+当前状态：Go + Vue 单体版本已具备本机运行与 Arch 打包路径；生产可用性仍需按 [docs/COMPLETION-PLAN.md](docs/COMPLETION-PLAN.md) 和发布验收清单逐项确认。架构与安全边界见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [SECURITY.md](SECURITY.md)。

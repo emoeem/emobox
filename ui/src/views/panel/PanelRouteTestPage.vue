@@ -1,7 +1,11 @@
 <template>
-  <div>
+  <div class="panel-page">
+    <div class="mb-4">
+      <h1>路由诊断</h1>
+      <p class="panel-page-subtitle">同时查看规则模拟结果与真实网络请求链路</p>
+    </div>
     <form
-      class="mb-4 flex gap-2"
+      class="mb-4 flex flex-col gap-2 sm:flex-row"
       @submit.prevent="run"
     >
       <input
@@ -26,7 +30,7 @@
       v-if="result"
       class="grid grid-cols-1 gap-4 lg:grid-cols-2"
     >
-      <div class="card bg-base-100 border-base-300 border p-4">
+      <div class="card p-4">
         <h2 class="mb-3 font-medium">{{ t('panelRouteTestSimulated') }}</h2>
         <ol class="relative">
           <li
@@ -62,7 +66,7 @@
         </p>
       </div>
 
-      <div class="card bg-base-100 border-base-300 border p-4">
+      <div class="card p-4">
         <h2 class="mb-3 font-medium">{{ t('panelRouteTestReal') }}</h2>
         <div
           v-if="!result.real"

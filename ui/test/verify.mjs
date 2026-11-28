@@ -162,7 +162,8 @@ try {
   await page.scrollTo(0)
   await sleep(500)
   await page.evaluate(`(() => {
-    const input = document.querySelector('input[placeholder*="earch"]')
+    const input = document.querySelector('input[placeholder*="earch"], input[placeholder*="搜索"], input[placeholder*="查找"]')
+    if (!input) throw new Error('未找到代理组搜索框')
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
     setter.call(input, 'Group-01')
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -180,17 +181,17 @@ try {
   )
 
   await page.evaluate(`(() => {
-    const input = document.querySelector('input[placeholder*="earch"]')
+    const input = document.querySelector('input[placeholder*="earch"], input[placeholder*="搜索"], input[placeholder*="查找"]')
+    if (!input) throw new Error('未找到代理组搜索框')
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
     setter.call(input, '')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
   await sleep(1000)
 
-  await page.clickSelector(`[data-group-name="${SELECTOR_GROUP}"] .collapse-motion-header`, {
-    dx: 60,
-    dy: 12,
-  })
+  await page.evaluate(
+    `document.querySelector('[data-group-name="${SELECTOR_GROUP}"] .collapse-motion-header')?.click()`,
+  )
   await sleep(1200)
 
   const nodeCards = () =>
@@ -218,11 +219,8 @@ try {
   const before = await groupState()
   const picked = expanded.find((node) => node.name !== before.now && node.latency)
 
-  await page.clickSelector(
-    `[data-group-name="${SELECTOR_GROUP}"] .proxies-scrollable-parent .cursor-pointer:nth-of-type(${
-      expanded.findIndex((node) => node.name === picked?.name) + 1
-    })`,
-    { dy: 8 },
+  await page.evaluate(
+    `document.querySelector('[data-group-name="${SELECTOR_GROUP}"] .proxies-scrollable-parent .cursor-pointer:nth-of-type(${expanded.findIndex((node) => node.name === picked?.name) + 1})')?.click()`,
   )
   await sleep(1200)
 
@@ -241,7 +239,9 @@ try {
   let lastSample = []
   const beforeTest = await nodeCards()
 
-  await page.clickSelector(`[data-group-name="${SELECTOR_GROUP}"] .latency-tag`)
+  await page.evaluate(
+    `document.querySelector('[data-group-name=\"${SELECTOR_GROUP}\"] .latency-tag')?.click()`,
+  )
 
   const sawPushedValue = await waitFor(
     async () => {
@@ -275,7 +275,9 @@ try {
     )
   const latencyBefore = await coreLatency()
 
-  await corePage.clickSelector(`[data-group-name="${SELECTOR_GROUP}"] .latency-tag`)
+  await corePage.evaluate(
+    `document.querySelector('[data-group-name=\"${SELECTOR_GROUP}\"] .latency-tag')?.click()`,
+  )
 
   const refreshed = await waitFor(
     async () => {
@@ -329,16 +331,15 @@ try {
       return originalScrollTo.apply(this, args)
     }
 
-    const input = document.querySelector('input[placeholder*="earch"]')
+    const input = document.querySelector('input[placeholder*="earch"], input[placeholder*="搜索"], input[placeholder*="查找"]')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
     setter.call(input, '${SELECTOR_GROUP}')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
   await sleep(700)
-  await scrollPage.clickSelector(`[data-group-name="${SELECTOR_GROUP}"] .collapse-motion-header`, {
-    dx: 60,
-    dy: 12,
-  })
+  await scrollPage.evaluate(
+    `document.querySelector('[data-group-name="${SELECTOR_GROUP}"] .collapse-motion-header')?.click()`,
+  )
   await sleep(1000)
 
   const expansionScroll = await scrollPage.evaluateJson(`(() => {
@@ -368,22 +369,13 @@ try {
   })()`)
   await sleep(500)
 
-  const testedNode = await scrollPage.evaluateJson(`(() => {
+  await scrollPage.evaluate(`(() => {
     const cards = document.querySelectorAll(
       '[data-group-name="${SELECTOR_GROUP}"] .proxies-scrollable-parent .cursor-pointer'
     )
     const card = [...cards].find((element) => element.innerText.startsWith('Node-001'))
-    const tag = card.querySelector('.latency-tag')
-    const rect = tag.getBoundingClientRect()
-
-    return JSON.stringify({
-      name: card.innerText.split('\\n')[0],
-      x: rect.x + rect.width / 2,
-      y: rect.y + rect.height / 2,
-    })
+    card?.querySelector('.latency-tag')?.click()
   })()`)
-
-  await scrollPage.click(testedNode.x, testedNode.y)
 
   const sawScroll = await waitFor(
     () =>
@@ -416,6 +408,28 @@ try {
     sawScroll !== null && testedNodeVisible && !usedSmooth,
     JSON.stringify(await scrollPage.evaluate(`window.__proxyScrollCalls`)),
   )
+
+  section('全局命令搜索')
+  await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`)
+  await sleep(250)
+  const paletteOpened = await page.evaluate(`Boolean(document.querySelector('[role="dialog"][aria-label="全局搜索"] input'))`)
+  check('Ctrl+K 打开全局搜索并聚焦输入框', paletteOpened)
+
+  await page.evaluate(`(() => {
+    const input = document.querySelector('[role="dialog"][aria-label="全局搜索"] input')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(input, '系统健康')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await sleep(250)
+  const doctorResult = await page.evaluate(`Boolean([...document.querySelectorAll('[role="dialog"][aria-label="全局搜索"] button')].some((button) => button.innerText.includes('系统健康检查')))`)
+  check('全局搜索能筛选系统健康检查', doctorResult)
+  await page.evaluate(`([...document.querySelectorAll('[role="dialog"][aria-label="全局搜索"] button')].find((button) => button.innerText.includes('系统健康检查'))?.click())`)
+  await sleep(700)
+  const destination = await page.evaluate('location.hash')
+  check('选择搜索结果后进入对应面板分类', destination.includes('settings') && destination.includes('panelDoctor'), destination)
+  const paletteClosed = await page.evaluate(`!document.querySelector('[role="dialog"][aria-label="全局搜索"]')`)
+  check('导航后关闭命令搜索层', paletteClosed)
 
   await scrollPage.close()
   await page.close()

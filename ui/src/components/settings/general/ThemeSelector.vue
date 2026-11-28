@@ -36,7 +36,7 @@ const themes = computed(() => {
 const themeOptions = computed(() =>
   themes.value.map((value) => ({
     value,
-    label: value,
+    label: value === 'catppuccin-mocha' ? 'Catppuccin Mocha' : value,
     theme: value,
   })),
 )

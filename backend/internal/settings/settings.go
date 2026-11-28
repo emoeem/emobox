@@ -3,10 +3,10 @@
 package settings
 
 import (
-	"fmt"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -29,13 +29,13 @@ var Version = "1.0.0"
 
 // Defaults mirror DEFAULT_CONFIG in the Python backend.
 const (
-	DefaultListen                     = "127.0.0.1"
-	DefaultPort                       = 9096
-	DefaultSingBoxConfig              = "/etc/sing-box/config.json"
-	DefaultService                    = "sing-box"
-	DefaultSingBoxBin                 = "/usr/bin/sing-box"
-	DefaultClashAPI                   = "http://127.0.0.1:9090"
-	DefaultStateDir                   = "/var/lib/emobox"
+	DefaultListen        = "127.0.0.1"
+	DefaultPort          = 9096
+	DefaultSingBoxConfig = "/etc/sing-box/config.json"
+	DefaultService       = "sing-box"
+	DefaultSingBoxBin    = "/usr/bin/sing-box"
+	DefaultClashAPI      = "http://127.0.0.1:9090"
+	DefaultStateDir      = "/var/lib/emobox"
 	// DefaultUIDir is empty on purpose: the UI dist is go:embed'ed into the
 	// binary and served from memory. A panel.json ui_dir pointing at a real
 	// directory overrides the embedded copy (dev workflow).
@@ -57,6 +57,7 @@ type Settings struct {
 	DryRun bool
 
 	tokenCreated bool
+	tokenMu      sync.Mutex
 
 	secretMu    sync.Mutex
 	secretMTime int64
@@ -196,26 +197,80 @@ func (s *Settings) TokenCreated() bool { return s.tokenCreated }
 // backend re-reads it per request, so token rotation via PANEL_TOKEN or the
 // file is honoured without a restart).
 func (s *Settings) Token() (string, error) {
+	// Serialize first-run creation so concurrent requests cannot each return a
+	// different token while racing to overwrite the token file.
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
 	if env := os.Getenv("PANEL_TOKEN"); env != "" {
 		return env, nil
 	}
-	if raw, err := os.ReadFile(s.TokenFile()); err == nil {
+	if err := os.MkdirAll(s.StateDir(), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(s.StateDir(), 0o700); err != nil {
+		return "", fmt.Errorf("修正状态目录权限失败: %w", err)
+	}
+	tokenFile := s.TokenFile()
+	if info, statErr := os.Lstat(tokenFile); statErr == nil {
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("访问令牌路径不是普通文件，拒绝读取: %s", tokenFile)
+		}
+		raw, readErr := os.ReadFile(tokenFile)
+		if readErr != nil {
+			return "", readErr
+		}
 		if value := strings.TrimSpace(string(raw)); value != "" {
+			if err := os.Chmod(tokenFile, 0o600); err != nil {
+				return "", fmt.Errorf("修正访问令牌文件权限失败: %w", err)
+			}
 			return value, nil
 		}
+		if err := os.Remove(tokenFile); err != nil {
+			return "", fmt.Errorf("移除空访问令牌文件失败: %w", err)
+		}
+	} else if !os.IsNotExist(statErr) {
+		return "", statErr
 	}
 	value, err := newToken()
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(s.StateDir(), 0o755); err != nil {
+	file, err := os.OpenFile(tokenFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if os.IsExist(err) {
+		// Another process may have initialized the token concurrently.
+		info, statErr := os.Lstat(tokenFile)
+		if statErr != nil || !info.Mode().IsRegular() {
+			return "", fmt.Errorf("并发创建的访问令牌文件不安全: %s", tokenFile)
+		}
+		raw, readErr := os.ReadFile(tokenFile)
+		if readErr != nil {
+			return "", readErr
+		}
+		if strings.TrimSpace(string(raw)) == "" {
+			return "", fmt.Errorf("并发创建的访问令牌文件为空: %s", tokenFile)
+		}
+		if chmodErr := os.Chmod(tokenFile, 0o600); chmodErr != nil {
+			return "", fmt.Errorf("修正访问令牌文件权限失败: %w", chmodErr)
+		}
+		return strings.TrimSpace(string(raw)), nil
+	}
+	if err != nil {
 		return "", err
 	}
-	tokenFile := s.TokenFile()
-	if err := os.WriteFile(tokenFile, []byte(value+"\n"), 0o600); err != nil {
+	if _, err := file.WriteString(value + "\n"); err != nil {
+		_ = file.Close()
+		_ = os.Remove(tokenFile)
 		return "", err
 	}
-	_ = os.Chmod(tokenFile, 0o600)
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(tokenFile)
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(tokenFile)
+		return "", err
+	}
 	s.tokenCreated = true
 	return value, nil
 }

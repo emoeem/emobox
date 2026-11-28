@@ -142,6 +142,36 @@ exit 0`,
 	}
 }
 
+func TestApplyAbortsWhenBackupCannotBeCreated(t *testing.T) {
+	m, s, dir := newTestManager(t)
+	before, err := os.ReadFile(s.SingBoxConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A regular file at the backups path makes backup creation fail reliably,
+	// including when tests run as root (chmod-based failures would not).
+	if err := os.WriteFile(filepath.Join(dir, "etc", "sing-box", "backups"), []byte("block"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stubBin(t, map[string]string{"sing-box": "exit 0"})
+	cfg, _ := jsonx.ParseObject(`{"inbounds":[{"type":"mixed"}],"outbounds":[]}`)
+	result := m.Apply(cfg, "backup-failure", false)
+	if ok, _ := result.Get("ok"); ok != false {
+		t.Fatal("apply must fail when backup creation fails")
+	}
+	message, _ := result.Get("message")
+	if !strings.Contains(strValue(message), "无法创建配置备份") {
+		t.Fatalf("message = %q", strValue(message))
+	}
+	after, err := os.ReadFile(s.SingBoxConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("config changed despite backup failure")
+	}
+}
+
 func TestApplyCheckFailureLeavesConfigUntouched(t *testing.T) {
 	m, s, _ := newTestManager(t)
 	before, _ := os.ReadFile(s.SingBoxConfigPath())
@@ -184,7 +214,7 @@ exit 0`,
 	}
 	msg, _ := result.Get("message")
 	text := strValue(msg)
-	if !strings.Contains(text, "重启失败") || !strings.Contains(text, "已回滚到应用前的配置") {
+	if !strings.Contains(text, "重启失败") || !strings.Contains(text, "配置文件已恢复") || !strings.Contains(text, "服务回滚重启失败") {
 		t.Fatalf("message = %q", text)
 	}
 	after, _ := os.ReadFile(s.SingBoxConfigPath())
@@ -218,6 +248,74 @@ exit 0`,
 	}
 	if _, ok := result.Get("backup"); ok {
 		t.Fatal("dry-run must not create a backup")
+	}
+}
+
+func TestBackupEmptyReasonGetsRestorableName(t *testing.T) {
+	m, _, _ := newTestManager(t)
+	name := m.Backup("")
+	if name == "" || !ValidBackupName(name) {
+		t.Fatalf("empty reason produced invalid backup name: %q", name)
+	}
+}
+
+func TestBackupPermissionsAndSameSecondUniqueness(t *testing.T) {
+	m, s, _ := newTestManager(t)
+	if err := os.Chmod(s.SingBoxConfigPath(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first := m.Backup("permission-test")
+	second := m.Backup("permission-test")
+	if first == "" || second == "" || first == second {
+		t.Fatalf("backup names must be unique: %q / %q", first, second)
+	}
+	dirInfo, err := os.Stat(m.BackupDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("backup directory mode = %04o, want 0700", dirInfo.Mode().Perm())
+	}
+	for _, name := range []string{first, second} {
+		info, err := os.Stat(filepath.Join(m.BackupDir(), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("backup %s mode = %04o, want 0600", name, info.Mode().Perm())
+		}
+	}
+}
+
+func TestWriteAtomicDoesNotFollowPredictableTempSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "config.json")
+	victim := filepath.Join(dir, "victim")
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, target+".panel-tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomic(target, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(victim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "untouched" {
+		t.Fatalf("predictable temp symlink target was modified: %q", got)
+	}
+	got, err = os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new" {
+		t.Fatalf("target = %q, want new", got)
 	}
 }
 

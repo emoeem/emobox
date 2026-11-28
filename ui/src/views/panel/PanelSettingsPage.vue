@@ -1,12 +1,17 @@
 <template>
-  <div>
-    <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+  <div class="panel-page">
+    <div class="card mb-4 p-4">
       <h2 class="font-medium">{{ t('panelBackendVersions') }}</h2>
       <div class="text-base-content/60 mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
         <span>emobox: {{ panelState?.panel_version || '-' }}</span>
         <span>sing-box: {{ panelState?.version || '-' }}</span>
-        <span>{{ t('panelDnsFinal') }}/{{ t('panelBackendMode') }}: {{ panelState?.mode || '-' }}</span>
-        <span>{{ t('panelBackendCapture') }}: {{ (panelState?.capture?.inbounds ?? []).join(', ') || '-' }}</span>
+        <span
+          >{{ t('panelDnsFinal') }}/{{ t('panelBackendMode') }}: {{ panelState?.mode || '-' }}</span
+        >
+        <span
+          >{{ t('panelBackendCapture') }}:
+          {{ (panelState?.capture?.inbounds ?? []).join(', ') || '-' }}</span
+        >
       </div>
     </div>
 
@@ -17,9 +22,11 @@
       <span class="loading loading-spinner" />
     </div>
     <template v-else>
-      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+      <div class="card mb-4 p-4">
         <h2 class="mb-3 font-medium">{{ t('panelBackendMixed') }}</h2>
-        <label class="text-base-content/60 mb-1 block text-xs">{{ t('panelBackendMixedPort') }}</label>
+        <label class="text-base-content/60 mb-1 block text-xs">{{
+          t('panelBackendMixedPort')
+        }}</label>
         <input
           v-model.number="mixedPort"
           type="number"
@@ -28,7 +35,7 @@
         />
       </div>
 
-      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+      <div class="card mb-4 p-4">
         <h2 class="mb-1 font-medium">{{ t('panelBackendEbpf') }}</h2>
         <p class="text-base-content/50 mb-3 text-xs">{{ t('panelBackendEbpfHint') }}</p>
         <div
@@ -81,7 +88,7 @@
         </div>
       </div>
 
-      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
+      <div class="card mb-4 p-4">
         <label class="flex cursor-pointer items-center gap-2">
           <input
             v-model="blockQuic"
@@ -117,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { fetchPanelSettings, savePanelSettings, type PanelSettings } from '@/api/panel'
+import { assertPanelSuccess, fetchPanelSettings, savePanelSettings, type PanelSettings } from '@/api/panel'
 import { panelErrorMessage } from '@/api/panel'
 import { panelState } from '@/assembly/panel'
 import { showNotification } from '@/helper/notification'
@@ -185,7 +192,9 @@ const apply = async () => {
     if (settings.value && blockQuic.value !== settings.value.block_quic) {
       payload.block_quic = blockQuic.value
     }
-    const { data: result } = await savePanelSettings(payload)
+    const response = await savePanelSettings(payload)
+    assertPanelSuccess(response)
+    const { data: result } = response
     showNotification({ content: t('panelServiceApplied'), type: 'alert-success' })
     applyMessage.value = String(result.message ?? '')
     await reload()

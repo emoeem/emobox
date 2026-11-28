@@ -1,6 +1,12 @@
 <template>
-  <div class="p-4">
-    <h1 class="mb-4 text-xl font-medium">{{ t('panel-policy') }}</h1>
+  <div class="panel-page">
+    <header class="panel-page-header">
+      <div>
+        <h1>{{ t('panel-policy') }}</h1>
+        <p class="panel-page-subtitle">按应用 UID 控制流量是否经过 emobox 的 eBPF 策略</p>
+      </div>
+      <span class="badge badge-ghost">{{ apps.length }} 个应用</span>
+    </header>
 
     <div class="card bg-base-100 border-base-300 mb-4 border p-4">
       <p class="text-base-content/60 mb-2 text-sm">{{ t('panelPolicyModeHint') }}</p>
@@ -20,8 +26,7 @@
         v-if="present"
         class="text-base-content/60 text-xs"
       >
-        {{ t('panelPolicyCurrent') }}:
-        {{ t(`panelPolicyMode_${mode}`) }} · {{ uids.length }} uid
+        {{ t('panelPolicyCurrent') }}: {{ t(`panelPolicyMode_${mode}`) }} · {{ uids.length }} uid
       </p>
       <p
         v-else
@@ -39,8 +44,11 @@
     </div>
 
     <div class="card bg-base-100 border-base-300 mb-4 border p-4">
-      <div class="mb-2 flex items-center justify-between">
-        <h2 class="font-medium">{{ t('panelPolicyApps') }}</h2>
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-medium">{{ t('panelPolicyApps') }}</h2>
+          <p class="panel-page-subtitle">搜索应用名称、UID 或可执行文件；勾选后统一保存</p>
+        </div>
         <button
           class="btn btn-xs"
           :disabled="busy"
@@ -49,10 +57,31 @@
           {{ t('panelPolicyProbe') }}
         </button>
       </div>
+      <div class="mb-3 flex flex-wrap gap-2">
+        <input
+          v-model="search"
+          class="input input-bordered input-sm min-w-48 flex-1"
+          placeholder="搜索应用、UID 或进程名"
+        />
+        <button
+          class="btn btn-xs"
+          :disabled="busy || mode === 'off' || filteredApps.length === 0"
+          @click="selectVisible"
+        >
+          全选当前结果
+        </button>
+        <button
+          class="btn btn-xs btn-ghost"
+          :disabled="busy"
+          @click="selected = new Set()"
+        >
+          清空选择
+        </button>
+      </div>
       <pre
         v-if="probeOutput"
-        class="bg-base-200 scrollbar-hidden max-h-40 overflow-auto rounded p-2 font-mono text-xs"
-      >{{ probeOutput }}</pre>
+        class="panel-code mb-3 max-h-40 overflow-auto whitespace-pre-wrap"
+        >{{ probeOutput }}</pre>
       <div
         v-if="loading"
         class="flex justify-center py-6"
@@ -60,7 +89,7 @@
         <span class="loading loading-spinner" />
       </div>
       <p
-        v-else-if="apps.length === 0"
+        v-else-if="filteredApps.length === 0"
         class="text-base-content/50 py-6 text-center text-sm"
       >
         {{ t('panelPolicyNoApps') }}
@@ -70,7 +99,7 @@
         class="divide-base-200 divide-y"
       >
         <li
-          v-for="app in apps"
+          v-for="app in filteredApps"
           :key="app.uid"
           class="flex items-center gap-3 py-2"
         >
@@ -95,10 +124,10 @@
 </template>
 
 <script setup lang="ts">
-import { fetchApps, fetchPolicy, panelErrorMessage, probeEbpf, savePolicy } from '@/api/panel'
+import { assertPanelSuccess, fetchApps, fetchPolicy, panelErrorMessage, probeEbpf, savePolicy } from '@/api/panel'
 import { showNotification } from '@/helper/notification'
 import { useI18n } from 'vue-i18n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 const { t } = useI18n()
 const mode = ref('off')
@@ -108,6 +137,17 @@ const apps = ref<
   Array<{ uid: number; label: string; execs?: string[]; pids?: number[]; icon?: string }>
 >([])
 const selected = ref(new Set<number>())
+const search = ref('')
+const filteredApps = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase()
+  if (!query) return apps.value
+  return apps.value.filter((app) =>
+    [app.label, String(app.uid), ...(app.execs ?? [])]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(query),
+  )
+})
 const loading = ref(true)
 const busy = ref(false)
 const probeOutput = ref('')
@@ -123,6 +163,10 @@ const loadPolicy = async () => {
 const loadApps = async () => {
   const { data } = await fetchApps()
   apps.value = (data.apps ?? []) as typeof apps.value
+}
+
+const selectVisible = () => {
+  selected.value = new Set([...selected.value, ...filteredApps.value.map((app) => app.uid)])
 }
 
 const toggle = (uid: number) => {
@@ -142,7 +186,7 @@ const save = async () => {
       mode.value === 'off'
         ? { mode: 'off', uids: [] }
         : { mode: mode.value, uids: [...selected.value].sort((a, b) => a - b) }
-    await savePolicy(payload.mode, payload.uids)
+    assertPanelSuccess(await savePolicy(payload.mode, payload.uids))
     showNotification({ content: t('panelPolicySaved'), type: 'alert-success' })
     await loadPolicy()
   } catch (err: unknown) {
@@ -159,8 +203,9 @@ const save = async () => {
 const probe = async () => {
   busy.value = true
   try {
-    const { data } = await probeEbpf()
-    probeOutput.value = JSON.stringify(data, null, 2)
+    const response = await probeEbpf()
+    assertPanelSuccess(response)
+    probeOutput.value = JSON.stringify(response.data, null, 2)
   } catch (err: unknown) {
     probeOutput.value = `${t('panelActionFailed')}: ${panelErrorMessage(err)}`
   } finally {

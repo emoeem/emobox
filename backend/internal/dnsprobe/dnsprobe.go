@@ -17,6 +17,9 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 	"sync"
 	"time"
 
@@ -163,10 +166,11 @@ func intField(obj *jsonx.OrderMap, key string) int {
 
 // Prober runs the probes with a short result cache.
 type Prober struct {
-	mu       sync.Mutex
-	results  []Result
-	cachedAt time.Time
-	timeout  time.Duration
+	mu        sync.Mutex
+	results   []Result
+	cachedAt  time.Time
+	cachedKey string
+	timeout   time.Duration
 }
 
 func New() *Prober {
@@ -179,8 +183,13 @@ func New() *Prober {
 // The mutex only guards the cache: probes run outside it, so a slow or dead
 // upstream (2s timeout each) never serializes other requests.
 func (p *Prober) Probe(servers []Server, force bool) []Result {
+	keyParts := make([]string, 0, len(servers))
+	for _, server := range servers {
+		keyParts = append(keyParts, fmt.Sprintf("%s|%s|%s|%d|%s", server.Tag, server.Type, server.Address, server.Port, server.Path))
+	}
+	key := strings.Join(keyParts, "\n")
 	p.mu.Lock()
-	if !force && !p.cachedAt.IsZero() && time.Since(p.cachedAt) < cacheTTL {
+	if !force && key == p.cachedKey && !p.cachedAt.IsZero() && time.Since(p.cachedAt) < cacheTTL {
 		cached := p.results
 		p.mu.Unlock()
 		return cached
@@ -200,6 +209,7 @@ func (p *Prober) Probe(servers []Server, force bool) []Result {
 
 	p.mu.Lock()
 	p.results = results
+	p.cachedKey = key
 	p.cachedAt = time.Now()
 	p.mu.Unlock()
 	return results
@@ -229,14 +239,18 @@ func (p *Prober) roundTrip(server Server) error {
 	query := buildQuery(probeDomain)
 	address := net.JoinHostPort(server.Address, fmt.Sprintf("%d", server.Port))
 	switch server.Type {
-	case "udp", "quic":
+	case "udp":
 		return udpQuery(address, query, p.timeout)
+	case "quic":
+		return doqQuery(address, server.Address, query, p.timeout)
 	case "tcp":
 		return tcpQuery(address, query, p.timeout, nil)
 	case "tls":
 		return tcpQuery(address, query, p.timeout, &tls.Config{ServerName: server.Address})
-	case "https", "h3":
+	case "https":
 		return dohQuery(server, query, p.timeout)
+	case "h3":
+		return doh3Query(server, query, p.timeout)
 	default:
 		return fmt.Errorf("不支持的上游类型 %q", server.Type)
 	}
@@ -259,7 +273,7 @@ func udpQuery(address string, query []byte, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	return checkResponse(buf[:n])
+	return checkResponseForQuery(buf[:n], query)
 }
 
 func tcpQuery(address string, query []byte, timeout time.Duration, config *tls.Config) error {
@@ -292,7 +306,42 @@ func tcpQuery(address string, query []byte, timeout time.Duration, config *tls.C
 	if _, err := io.ReadFull(conn, body); err != nil {
 		return err
 	}
-	return checkResponse(body)
+	return checkResponseForQuery(body, query)
+}
+
+// doqQuery implements DNS-over-QUIC (RFC 9250): ALPN "doq" and a
+// two-byte length-prefixed DNS message on a bidirectional QUIC stream.
+func doqQuery(address, serverName string, query []byte, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := quic.DialAddr(ctx, address, &tls.Config{ServerName: serverName, NextProtos: []string{"doq"}, MinVersion: tls.VersionTLS13}, &quic.Config{HandshakeIdleTimeout: timeout, MaxIdleTimeout: timeout})
+	if err != nil {
+		return err
+	}
+	defer conn.CloseWithError(0, "probe complete")
+	stream, err := conn.OpenStreamSync(ctx)
+	if err != nil {
+		return err
+	}
+	defer stream.CancelRead(0)
+	framed := make([]byte, 2+len(query))
+	binary.BigEndian.PutUint16(framed[:2], uint16(len(query)))
+	copy(framed[2:], query)
+	if _, err := stream.Write(framed); err != nil {
+		return err
+	}
+	if err := stream.Close(); err != nil {
+		return err
+	}
+	length := make([]byte, 2)
+	if _, err := io.ReadFull(stream, length); err != nil {
+		return err
+	}
+	response := make([]byte, binary.BigEndian.Uint16(length))
+	if _, err := io.ReadFull(stream, response); err != nil {
+		return err
+	}
+	return checkResponseForQuery(response, query)
 }
 
 func dohQuery(server Server, query []byte, timeout time.Duration) error {
@@ -325,7 +374,47 @@ func dohQuery(server Server, query []byte, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	return checkResponse(body)
+	return checkResponseForQuery(body, query)
+}
+
+// doh3Query uses a real HTTP/3 transport (QUIC + HTTP/3), not an HTTPS/1.1
+// fallback. This ensures an H3 result actually verifies the configured protocol.
+func doh3Query(server Server, query []byte, timeout time.Duration) error {
+	path := server.Path
+	if path == "" {
+		path = "/dns-query"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	url := fmt.Sprintf("https://%s%s", net.JoinHostPort(server.Address, fmt.Sprintf("%d", server.Port)), path)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(query))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/dns-message")
+	request.Header.Set("Accept", "application/dns-message")
+	transport := &http3.Transport{TLSClientConfig: &tls.Config{ServerName: server.Address, MinVersion: tls.VersionTLS13}, QUICConfig: &quic.Config{HandshakeIdleTimeout: timeout, MaxIdleTimeout: timeout}}
+	defer transport.Close()
+	client := &http.Client{Transport: transport, Timeout: timeout}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.ProtoMajor != 3 {
+		return fmt.Errorf("DNS-over-HTTPS upstream did not negotiate HTTP/3 (got %s)", response.Proto)
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("DoH3 返回 HTTP %d", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+	if err != nil {
+		return err
+	}
+	return checkResponseForQuery(body, query)
 }
 
 // buildQuery encodes a minimal A-record query packet.
@@ -356,8 +445,8 @@ func checkResponse(packet []byte) error {
 	if len(packet) < 12 {
 		return errors.New("响应过短")
 	}
-	if binary.BigEndian.Uint16(packet[0:2]) == 0 && packet[3] == 0 {
-		return errors.New("响应无效")
+	if packet[2]&0x80 == 0 {
+		return errors.New("响应不是 DNS response")
 	}
 	rcode := packet[3] & 0x0f
 	switch rcode {
@@ -368,4 +457,15 @@ func checkResponse(packet []byte) error {
 	default:
 		return fmt.Errorf("上游返回 RCODE %d", rcode)
 	}
+}
+
+// checkResponseForQuery also verifies the response ID matches the probe query.
+func checkResponseForQuery(packet, query []byte) error {
+	if err := checkResponse(packet); err != nil {
+		return err
+	}
+	if len(query) < 2 || len(packet) < 2 || binary.BigEndian.Uint16(packet[:2]) != binary.BigEndian.Uint16(query[:2]) {
+		return errors.New("DNS response ID mismatch")
+	}
+	return nil
 }

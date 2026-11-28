@@ -20,11 +20,20 @@ func TestLoadDropsExpiredAndKeepsOrder(t *testing.T) {
 	}
 	store := Load(dir)
 	points := store.Range("7d", 0).Points
-	if len(points) != 2 {
-		t.Fatalf("points = %d, want 2", len(points))
+	if len(points) < 2 {
+		t.Fatalf("points = %d, want retained samples and gap buckets", len(points))
 	}
-	if points[0].Up != 3 || points[1].Up != 5 {
-		t.Fatalf("up values = %+v", points)
+	var observed []Point
+	for _, point := range points {
+		if point.Samples > 0 {
+			observed = append(observed, point)
+		}
+	}
+	if len(observed) != 2 || observed[0].UpBytes != 3 || observed[1].UpBytes != 5 {
+		t.Fatalf("observed samples = %+v", observed)
+	}
+	if points[1].Samples != 0 {
+		t.Fatalf("expected explicit sampling gap between records: %+v", points[1])
 	}
 	if store.Since() > now-2*86400 {
 		t.Fatalf("since = %d", store.Since())
@@ -38,10 +47,9 @@ func TestRangeBucketsAndSummary(t *testing.T) {
 	// 3 samples one minute apart: up 100/200/300, down 1000/2000/3000.
 	for i, up := range []uint64{100, 200, 300} {
 		store.Append(Sample{
-			T:    now - int64(2-i)*60,
-			Up:   up,
-			Down: up * 10,
-			Out:  map[string]uint64{"proxy": up},
+			T:  now - int64(2-i)*60,
+			Up: up * 60, Down: up * 600, Samples: 60, UpPeak: up, DownPeak: up * 10,
+			Out: map[string]uint64{"proxy": up},
 		})
 	}
 	result := store.Range("1h", 60)
@@ -85,7 +93,7 @@ func TestRangeDownsamplesLongWindows(t *testing.T) {
 	}
 	var total uint64
 	for _, point := range result.Points {
-		total += point.Up
+		total += point.UpBytes
 	}
 	if total != uint64(expected) {
 		t.Fatalf("up total = %d, want %d", total, expected)
@@ -133,4 +141,24 @@ func itoa64(n uint64) string {
 		n /= 10
 	}
 	return string(out)
+}
+
+func TestRangeReportsObservedRateAndCoverage(t *testing.T) {
+	store := Load(t.TempDir())
+	now := time.Now().Truncate(time.Minute).Unix()
+	store.Append(Sample{T: now - 60, Up: 3000, Down: 6000, Samples: 30, UpPeak: 200, DownPeak: 400})
+	result := store.Range("1h", 60)
+	if len(result.Points) == 0 {
+		t.Fatal("expected a point")
+	}
+	point := result.Points[len(result.Points)-1]
+	if point.Up != 100 || point.Down != 200 {
+		t.Fatalf("rates = %d/%d, want 100/200 B/s", point.Up, point.Down)
+	}
+	if point.Coverage != 0.5 {
+		t.Fatalf("bucket coverage = %v, want 0.5", point.Coverage)
+	}
+	if result.Summary.UpBytes != 3000 || result.Summary.DownBytes != 6000 || result.Summary.Samples != 30 {
+		t.Fatalf("summary totals = %+v", result.Summary)
+	}
 }

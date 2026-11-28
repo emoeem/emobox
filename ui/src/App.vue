@@ -12,8 +12,9 @@ import UpgradeCoreModal from './components/settings/backend/UpgradeCoreModal.vue
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useOverscrollLock } from './composables/use-overscroll-lock'
 import { useThemeColor } from './composables/use-theme-color'
-import { bootstrapPanelSession } from './assembly/panel'
+import { bootstrapPanelSession, panelSessionReady } from './assembly/panel'
 import PanelGate from './components/panel/PanelGate.vue'
+import PanelCommandPalette from './components/panel/PanelCommandPalette.vue'
 import {
   showDaeConfigModal,
   showUpdateConfigModal,
@@ -110,11 +111,11 @@ onMounted(async () => {
   // /api/state on first run and applies the advisory default_theme.
   await bootstrapPanelSession()
 
-  if (autoImportSettings.value) {
+  if (panelSessionReady.value && autoImportSettings.value) {
     await importSettingsFromUrl()
   }
 
-  if (autoSyncSettings.value) {
+  if (panelSessionReady.value && autoSyncSettings.value) {
     try {
       await syncSettingsFromCore()
     } catch (e) {
@@ -142,8 +143,9 @@ useKeyboard()
       aria-hidden="true"
       class="status-bar-tint"
     />
-    <RouterView />
+    <RouterView v-if="panelSessionReady" />
     <PanelGate />
+    <PanelCommandPalette />
     <BackendSwitchToast />
     <BackendConnectionError />
     <BackendManager />

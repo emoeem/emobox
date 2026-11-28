@@ -7,6 +7,7 @@ import { fetchDaeRuntime } from './dae'
 import { driver } from './driver'
 import { initLogs, stopLogs } from './logs'
 import { initSatistic, stopSatistic } from './overview'
+import { panelSessionReady } from './panel'
 import { fetchProxies } from './proxies'
 import { fetchRules } from './rules'
 import { probeActiveBackend } from './version'
@@ -71,4 +72,17 @@ export const startBackendSession = async () => {
   }
 }
 
-watch(activeBackend, startBackendSession, { immediate: true })
+watch(
+  [activeBackend, panelSessionReady],
+  ([, ready]) => {
+    if (ready) startBackendSession()
+    else {
+      stopConnections()
+      stopLogs()
+      stopSatistic()
+      stopEvents()
+      driver().reset?.()
+    }
+  },
+  { immediate: true },
+)

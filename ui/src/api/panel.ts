@@ -61,6 +61,10 @@ export interface PanelState {
 
 export const fetchPanelState = () => panel.get<PanelState>('/api/state')
 
+export const fetchLocalIP = () => panel.get<{ ok: boolean; ip: string }>('/api/local-ip')
+export const fetchMemory = () =>
+  panel.get<{ ok: boolean; app?: number; kernel?: number; total?: number }>('/api/memory')
+
 export const fetchApps = () => panel.get<{ ok: boolean; apps: unknown[] }>('/api/apps')
 
 export interface EbpfPolicy {
@@ -106,11 +110,7 @@ export const deleteSubscription = (id: string) => panel.delete(`/api/subscriptio
 
 export const updateSubscription = (id: string) => panel.post(`/api/subscriptions/${id}/update`, {})
 
-export const scheduleSubscription = (
-  id: string,
-  updateInterval: number,
-  enabled?: boolean,
-) =>
+export const scheduleSubscription = (id: string, updateInterval: number, enabled?: boolean) =>
   panel.post(`/api/subscriptions/${id}/schedule`, {
     update_interval: updateInterval,
     ...(enabled === undefined ? {} : { enabled }),
@@ -147,8 +147,62 @@ export const fetchHistory = (params: { range?: string; bucket?: string } = {}) =
 
 export const fetchDns = () => panel.get('/api/dns')
 
-export const fetchJournal = (params: { limit?: number } = {}) =>
-  panel.get('/api/journal', { params })
+export interface DnsProbeResult {
+  tag: string
+  type: string
+  server: string
+  ok: boolean
+  elapsed_ms: number
+  error?: string
+}
+
+export interface DnsQueryEntry {
+  at: number
+  domain: string
+  type: string
+  client: string
+  upstream: string
+  status: string
+  elapsed_ms: number
+}
+
+export const probeDns = (force = false) =>
+  panel.get<{ ok: boolean; servers: DnsProbeResult[]; note?: string; message?: string }>('/api/dns/probe', {
+    params: force ? { force: 1 } : undefined,
+  })
+
+export const fetchDnsQueries = (params: { minutes?: number; limit?: number } = {}) =>
+  panel.get<{ ok: boolean; entries: DnsQueryEntry[]; note?: string; source?: string; message?: string }>(
+    '/api/dns/queries',
+    { params },
+  )
+
+export interface PanelJournalEntry {
+  t: number
+  kind: string
+  severity: 'info' | 'warn' | 'error' | string
+  category: 'operation' | 'event' | string
+  source: string
+  title: string
+  detail?: string
+  ok: boolean
+}
+
+export const fetchJournal = (
+  params: { limit?: number; category?: string; severity?: string } = {},
+) => panel.get<{ ok: boolean; entries: PanelJournalEntry[] }>('/api/journal', { params })
+
+export interface PanelNodeRecord {
+  tag: string
+  type: string
+  server: string
+  server_port: number
+  origin: 'manual' | 'managed' | string
+}
+
+export const fetchNodes = () => panel.get<{ ok: boolean; nodes: PanelNodeRecord[] }>('/api/nodes')
+export const fetchNode = (tag: string) =>
+  panel.get<{ ok: boolean; node: Record<string, unknown> }>('/api/nodes/' + encodeURIComponent(tag))
 
 export interface PanelSettings {
   ok: boolean
@@ -208,7 +262,16 @@ export interface PanelNode {
 export const fetchSubNodes = (id: string) =>
   panel.get<{ ok: boolean; nodes: PanelNode[] }>(`/api/subscriptions/${id}/nodes`)
 
+export const assertPanelSuccess = <T>(response: { data: T }) => {
+  const data = response.data as T & { ok?: boolean; message?: string; error?: string }
+  if (data && typeof data === 'object' && data.ok === false) {
+    throw new Error(data.message || data.error || '面板操作失败')
+  }
+  return response
+}
+
 export const panelErrorMessage = (err: unknown) => {
-  const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+  const responseData = (err as { response?: { data?: { message?: string; error?: string } } })?.response?.data
+  const message = responseData?.message ?? responseData?.error
   return String(message ?? err)
 }

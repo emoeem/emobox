@@ -210,6 +210,7 @@ func TestCheckResponseRejectsShortAndRcode(t *testing.T) {
 		t.Errorf("short packet must fail")
 	}
 	packet := make([]byte, 12)
+	packet[2] = 0x80
 	packet[0] = 0x12
 	packet[1] = 0x34
 	packet[3] = 0x82 // SERVFAIL
@@ -223,5 +224,41 @@ func TestCheckResponseRejectsShortAndRcode(t *testing.T) {
 	packet[3] = 0x83 // NXDOMAIN
 	if err := checkResponse(packet); err != nil {
 		t.Errorf("NXDOMAIN must still count as an answer: %v", err)
+	}
+}
+
+func TestProbeUsesRealQUICAndHTTP3ProtocolHandlers(t *testing.T) {
+	p := New()
+	p.timeout = 100 * time.Millisecond
+	for _, typ := range []string{"quic", "h3"} {
+		result := p.probe(Server{Tag: typ, Type: typ, Address: "127.0.0.1", Port: 1})
+		if result.OK {
+			t.Fatalf("%s probe unexpectedly succeeded against closed loopback port", typ)
+		}
+		if strings.Contains(strings.ToLower(result.Error), "unsupported") {
+			t.Fatalf("%s still treated as unsupported: %s", typ, result.Error)
+		}
+	}
+}
+
+func TestCheckResponseRequiresResponseFlag(t *testing.T) {
+	packet := make([]byte, 12)
+	packet[0], packet[1] = 0x12, 0x34
+	if err := checkResponse(packet); err == nil {
+		t.Fatal("DNS query packet must not be accepted as a response")
+	}
+	packet[2] = 0x80
+	if err := checkResponse(packet); err != nil {
+		t.Fatalf("valid response rejected: %v", err)
+	}
+}
+
+func TestCheckResponseForQueryRejectsMismatchedID(t *testing.T) {
+	query := buildQuery("example.com")
+	response := make([]byte, 12)
+	response[0], response[1] = query[0]^0xff, query[1]
+	response[2] = 0x80
+	if err := checkResponseForQuery(response, query); err == nil {
+		t.Fatal("mismatched response ID must fail")
 	}
 }

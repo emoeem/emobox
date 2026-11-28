@@ -34,6 +34,7 @@ const (
 	StatusOK      = "ok"
 	StatusNX      = "nxdomain"
 	StatusFailed  = "failed"
+	StatusUnknown = "unknown"
 	cacheTTL      = 15 * time.Second
 	journalCap    = 8000
 	defaultWindow = time.Hour
@@ -45,9 +46,10 @@ type Reader struct {
 	mu sync.Mutex
 	// cachedWindow records which --since window produced cache; a wider cached
 	// read also satisfies a narrower request.
-	cache        []Entry
-	cachedAt     time.Time
-	cachedWindow time.Duration
+	cache         []Entry
+	cachedAt      time.Time
+	cachedWindow  time.Duration
+	lastReadError string
 	// readFn overrides the journal read in tests.
 	readFn func(window time.Duration) []Entry
 }
@@ -73,8 +75,12 @@ func (r *Reader) Queries(window time.Duration, limit int) ([]Entry, string) {
 	r.mu.Lock()
 	if !r.cachedAt.IsZero() && time.Since(r.cachedAt) <= cacheTTL && r.cachedWindow >= window {
 		cached := r.cache
+		readError := r.lastReadError
 		r.mu.Unlock()
 		out := newest(cached, limit)
+		if readError != "" {
+			return out, readError
+		}
 		return out, emptyNote(out)
 	}
 	r.mu.Unlock()
@@ -94,9 +100,13 @@ func (r *Reader) Queries(window time.Duration, limit int) ([]Entry, string) {
 		r.cachedWindow = window
 	}
 	cached := r.cache
+	readError := r.lastReadError
 	r.mu.Unlock()
 
 	out := newest(cached, limit)
+	if readError != "" {
+		return out, readError
+	}
 	return out, emptyNote(out)
 }
 
@@ -118,13 +128,25 @@ func emptyNote(entries []Entry) string {
 
 func (r *Reader) read(window time.Duration) []Entry {
 	since := time.Now().Add(-window).Format("2006-01-02 15:04:05")
-	_, out, _ := sysutil.Run("journalctl", []string{
+	rc, out, stderr := sysutil.Run("journalctl", []string{
 		"-u", r.S.String("service"),
 		"-o", "short-iso",
 		"--no-pager",
 		"--since", since,
 		"-n", strconv.Itoa(journalCap),
 	}, 30*time.Second)
+	if rc != 0 {
+		r.mu.Lock()
+		r.lastReadError = strings.TrimSpace(stderr)
+		if r.lastReadError == "" {
+			r.lastReadError = "journalctl 读取失败（退出码 " + strconv.Itoa(rc) + "）"
+		}
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Lock()
+	r.lastReadError = ""
+	r.mu.Unlock()
 	entries := make([]Entry, 0, 128)
 	for _, line := range strings.Split(out, "\n") {
 		if entry, ok := ParseLine(line); ok {
@@ -135,7 +157,7 @@ func (r *Reader) read(window time.Duration) []Entry {
 }
 
 var (
-	journalTimeRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})`)
+	journalTimeRe = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)`)
 	dnsMarkerRe   = regexp.MustCompile(`(?i)\bdns\b|resolved|exchange`)
 	domainRe      = regexp.MustCompile(`domain\[([^\]\s]+)\]|domain=([^\s,;]+)|qname=([^\s,;]+)|query\s+([a-z0-9._-]+\.[a-z]{2,})|resolve\s+([a-z0-9._-]+\.[a-z]{2,})`)
 	typeRe        = regexp.MustCompile(`(?i)\btype\[([A-Z0-9]+)\]|\btype=([A-Za-z0-9]+)|\bqtype=([A-Za-z0-9]+)|\btype\s+([A-Z0-9]{1,10})\b`)
@@ -151,7 +173,9 @@ func ParseLine(line string) (Entry, bool) {
 	message := line
 	at := int64(0)
 	if match := journalTimeRe.FindStringSubmatch(line); match != nil {
-		if parsed, err := time.ParseInLocation("2006-01-02T15:04:05", match[1], time.Local); err == nil {
+		if parsed, err := time.Parse(time.RFC3339Nano, match[1]); err == nil {
+			at = parsed.UnixMilli()
+		} else if parsed, err := time.ParseInLocation("2006-01-02T15:04:05", match[1], time.Local); err == nil {
 			at = parsed.UnixMilli()
 		}
 	}
@@ -172,14 +196,16 @@ func ParseLine(line string) (Entry, bool) {
 		Type:     strings.ToUpper(firstMatch(typeRe, message)),
 		Client:   firstMatch(clientRe, message),
 		Upstream: firstMatch(upstreamRe, message),
-		Status:   StatusOK,
+		Status:   StatusUnknown,
 	}
 	lower := strings.ToLower(message)
 	switch {
 	case strings.Contains(lower, "nxdomain"):
 		entry.Status = StatusNX
-	case strings.Contains(lower, "fail") || strings.Contains(lower, "error") || strings.Contains(lower, "timeout"):
+	case strings.Contains(lower, "fail") || strings.Contains(lower, "error") || strings.Contains(lower, "timeout") || strings.Contains(lower, "refused"):
 		entry.Status = StatusFailed
+	case strings.Contains(lower, "response") || strings.Contains(lower, "resolved") || strings.Contains(lower, "success") || strings.Contains(lower, "answer"):
+		entry.Status = StatusOK
 	}
 	entry.ElapsedMs = parseElapsed(elapsedRe.FindStringSubmatch(message))
 	return entry, true

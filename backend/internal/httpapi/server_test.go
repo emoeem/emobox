@@ -14,6 +14,7 @@ import (
 	"github.com/emoeem/emobox/backend/internal/ebpf"
 	"github.com/emoeem/emobox/backend/internal/geoip"
 	"github.com/emoeem/emobox/backend/internal/history"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 	"github.com/emoeem/emobox/backend/internal/meminfo"
 	"github.com/emoeem/emobox/backend/internal/notifications"
 	"github.com/emoeem/emobox/backend/internal/profiles"
@@ -110,6 +111,90 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 		t.Fatalf("body %q: %v", rec.Body.String(), err)
 	}
 	return out
+}
+
+func TestRecoveryDoesNotExposePanicDetails(t *testing.T) {
+	handler := (&Handler{}).recoverMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("secret=/etc/emobox/panel.json token=do-not-leak")
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "do-not-leak") || strings.Contains(rec.Body.String(), "/etc/emobox") {
+		t.Fatalf("panic details leaked to client: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "内部错误") {
+		t.Fatalf("generic error missing: %s", rec.Body.String())
+	}
+}
+
+func TestInvalidJSONReturns400InsteadOfEmptyObject(t *testing.T) {
+	h := &Handler{}
+	handler := h.recoverMiddleware(h.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = h.body(r)
+		w.WriteHeader(http.StatusNoContent)
+	})))
+	req := httptest.NewRequest(http.MethodPost, "/api/ping", strings.NewReader("{invalid"))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRecoveryMapsMaxBytesErrorTo413(t *testing.T) {
+	handler := (&Handler{}).recoverMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(&http.MaxBytesError{Limit: 1})
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/api/test", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", rec.Code)
+	}
+}
+
+func TestAPIBodyLimitRejectsOversizedRequests(t *testing.T) {
+	called := false
+	handler := (&Handler{}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		_, err := io.ReadAll(r.Body)
+		if err == nil {
+			t.Error("oversized request body was not rejected")
+		}
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/api/ping", strings.NewReader(strings.Repeat("x", maxAPIRequestBytes+1)))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if !called {
+		t.Fatal("handler was not reached")
+	}
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", rec.Code)
+	}
+}
+
+func TestMetacubexdURLHandlesInvalidClashURL(t *testing.T) {
+	s, err := settings.Load("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Data["clash_api"] = "%"
+	cfg, err := jsonx.ParseObject(`{"experimental":{"clash_api":{"external_ui":"ui"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := metacubexdURL(s, cfg); got != "" {
+		t.Fatalf("invalid clash_api URL returned %q", got)
+	}
+	s.Data["clash_api"] = "127.0.0.1:9090"
+	if got := metacubexdURL(s, cfg); got != "http://127.0.0.1:9090/ui/" {
+		t.Fatalf("default scheme URL = %q", got)
+	}
 }
 
 func TestPingNoAuth(t *testing.T) {

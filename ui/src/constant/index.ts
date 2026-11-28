@@ -270,6 +270,9 @@ export const SETTINGS_PANEL_ICONS = {
   panelDns: CommandLineIcon,
   panelBackend: ServerStackIcon,
   panelRouteTest: FingerPrintIcon,
+  panelNodes: GlobeAltIcon,
+  panelEvents: DocumentTextIcon,
+  panelDoctor: CommandLineIcon,
 } as const
 
 export const ROUTE_ICON_MAP = {
@@ -348,6 +351,7 @@ export const ALL_THEME = [
   'dark',
   'light-neutral',
   'dark-neutral',
+  'catppuccin-mocha',
   ...(window.ksu ? ['light-monet', 'dark-monet'] : []),
   'halloween',
   'forest',
@@ -424,6 +428,9 @@ export enum SETTINGS_MENU_KEY {
   panelDns = 'panelDns',
   panelBackend = 'panelBackend',
   panelRouteTest = 'panelRouteTest',
+  panelNodes = 'panelNodes',
+  panelEvents = 'panelEvents',
+  panelDoctor = 'panelDoctor',
 }
 
 export enum OVERVIEW_CARD {

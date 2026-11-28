@@ -6,6 +6,7 @@ package httpapi
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -66,7 +67,7 @@ type Deps struct {
 	DNSProbe *dnsprobe.Prober
 }
 
-// Features is the documented capability list (api_version 9 contract).
+// Features is the documented capability list returned by /api/state.
 var Features = []string{
 	"subscriptions.schedule",
 	"subscriptions.managed",
@@ -80,6 +81,11 @@ var Features = []string{
 	"dns.stats",
 	"panel.settings",
 	"route.test",
+	"history",
+	"nodes",
+	"dns.probe",
+	"dns.queries",
+	"panel.health",
 }
 
 // APIVersion mirrors DEPLOYMENT.md's backend contract revision.
@@ -158,20 +164,44 @@ func registerAPI(mux *http.ServeMux, h *Handler) {
 
 // ── plumbing ────────────────────────────────────────────────────────────────
 
+type apiRequestError struct {
+	status  int
+	message string
+}
+
+func (e *apiRequestError) Error() string { return e.message }
+
 func (h *Handler) recoverMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
 				logf("API %s %s 出错：%v", r.Method, r.URL.Path, rec)
-				writeJSON(w, r, 500, errMap(fmt.Sprintf("内部错误：%v", rec)))
+				switch err := rec.(type) {
+				case *http.MaxBytesError:
+					writeJSON(w, r, http.StatusRequestEntityTooLarge, errMap("请求内容超过 16 MiB 限制"))
+					return
+				case *apiRequestError:
+					writeJSON(w, r, err.status, errMap(err.message))
+					return
+				}
+				// Panic values can contain paths, command output or credentials.
+				// Keep details in the local log, never echo them to API clients.
+				writeJSON(w, r, 500, errMap("内部错误"))
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
 }
 
+const maxAPIRequestBytes = 16 << 20 // 16 MiB, including multipart uploads
+
 func (h *Handler) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Bound every API body before handlers parse JSON or multipart data.
+		// This is especially important because the service may run as root.
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxAPIRequestBytes)
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/ping" {
 			if !h.authorized(r) {
 				body := jsonx.NewOrderMap()
@@ -251,15 +281,21 @@ func okMap(msg string) *jsonx.OrderMap {
 
 func (h *Handler) body(r *http.Request) *jsonx.OrderMap {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
-	if err != nil || len(raw) == 0 {
+	if err != nil {
+		panic(err)
+	}
+	if len(raw) == 0 {
 		return jsonx.NewOrderMap()
 	}
-	if value, err := jsonx.Parse(string(raw)); err == nil {
-		if obj, ok := value.(*jsonx.OrderMap); ok {
-			return obj
-		}
+	value, err := jsonx.Parse(string(raw))
+	if err != nil {
+		panic(&apiRequestError{status: http.StatusBadRequest, message: "请求 JSON 格式无效"})
 	}
-	return jsonx.NewOrderMap()
+	obj, ok := value.(*jsonx.OrderMap)
+	if !ok {
+		panic(&apiRequestError{status: http.StatusBadRequest, message: "请求 JSON 必须是对象"})
+	}
+	return obj
 }
 
 func bodyString(body *jsonx.OrderMap, key, fallback string) string {
@@ -539,14 +575,18 @@ func metacubexdURL(s *settings.Settings, cfg *jsonx.OrderMap) string {
 	if externalUI, ok := clashMap.Get("external_ui"); !ok || externalUI == nil || externalUI == "" {
 		return ""
 	}
-	parsed, err := url.Parse(s.String("clash_api"))
-	scheme, netloc := "http", parsed.Host
-	if err == nil {
-		if parsed.Scheme != "" {
-			scheme = parsed.Scheme
-		}
+	rawURL := strings.TrimSpace(s.String("clash_api"))
+	if rawURL == "" {
+		return ""
 	}
-	return fmt.Sprintf("%s://%s/ui/", scheme, netloc)
+	if !strings.Contains(rawURL, "://") {
+		rawURL = "http://" + strings.TrimPrefix(rawURL, "//")
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed == nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	return fmt.Sprintf("%s://%s/ui/", parsed.Scheme, parsed.Host)
 }
 
 func (h *Handler) handleService(w http.ResponseWriter, r *http.Request) {
@@ -1140,8 +1180,17 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 	for _, point := range result.Points {
 		obj := jsonx.NewOrderMap()
 		obj.Set("t", point.T)
-		obj.Set("up", point.Up)
-		obj.Set("down", point.Down)
+		if point.Samples > 0 {
+			obj.Set("up", point.Up)
+			obj.Set("down", point.Down)
+		} else {
+			obj.Set("up", nil)
+			obj.Set("down", nil)
+		}
+		obj.Set("up_bytes", point.UpBytes)
+		obj.Set("down_bytes", point.DownBytes)
+		obj.Set("samples", point.Samples)
+		obj.Set("coverage", point.Coverage)
 		if point.CPU > 0 {
 			obj.Set("cpu", point.CPU)
 		}
@@ -1165,6 +1214,10 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 	summary.Set("down_avg", result.Summary.DownAvg)
 	summary.Set("up_peak", result.Summary.UpPeak)
 	summary.Set("up_avg", result.Summary.UpAvg)
+	summary.Set("up_bytes", result.Summary.UpBytes)
+	summary.Set("down_bytes", result.Summary.DownBytes)
+	summary.Set("samples", result.Summary.Samples)
+	summary.Set("coverage", result.Summary.Coverage)
 	out.Set("summary", summary)
 	writeJSON(w, r, 200, out)
 }
@@ -1416,7 +1469,12 @@ func (h *Handler) handleJournalAppend(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleProfilesImport(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		writeJSON(w, r, 200, errMap(fmt.Sprintf("读取上传失败：%v", err)))
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeJSON(w, r, http.StatusRequestEntityTooLarge, errMap("上传内容超过 16 MiB 限制"))
+		} else {
+			writeJSON(w, r, http.StatusBadRequest, errMap("读取上传失败"))
+		}
 		return
 	}
 	if r.MultipartForm != nil {

@@ -1,5 +1,5 @@
 // 启动一次性的 headless Chrome:用临时 user-data-dir,跑完就删,不碰用户自己的浏览器配置。
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,9 +18,15 @@ const CANDIDATES = [
 
 const resolveChrome = () => {
   for (const candidate of CANDIDATES) {
-    // 带路径的候选要求文件真的在;裸命令名交给 PATH 解析,启动失败时再报错
-    if (!candidate.includes('/') && !candidate.includes('\\')) return candidate
-    if (existsSync(candidate)) return candidate
+    // 带路径的候选要求文件真的存在；裸命令名必须先确认 PATH 中可解析。
+    // 不能直接返回第一个裸命令，否则缺少 google-chrome-stable 时会遮蔽后面的 chromium。
+    if (candidate.includes('/') || candidate.includes('\\')) {
+      if (existsSync(candidate)) return candidate
+      continue
+    }
+    const resolver = process.platform === 'win32' ? 'where' : 'which'
+    const resolved = spawnSync(resolver, [candidate], { encoding: 'utf8' })
+    if (resolved.status === 0) return candidate
   }
 
   throw new Error(

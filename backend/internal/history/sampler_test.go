@@ -13,6 +13,27 @@ import (
 // Clash's /traffic is a stream: it sends one object per second and never
 // closes. Reading to EOF used to block until the client timeout, so every
 // sample was dropped and the traffic chart stayed at zero.
+func TestSamplerStartStopIsIdempotent(t *testing.T) {
+	s, err := settings.Load("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.DryRun = false
+	sampler := NewSampler(s, Load(t.TempDir()))
+	sampler.Start()
+	sampler.Start()
+	sampler.Stop()
+	sampler.Stop()
+	sampler.wg.Wait()
+	sampler.Start()
+	sampler.Stop()
+	select {
+	case <-sampler.stop:
+	default:
+		t.Fatal("sampler unexpectedly restarted after Stop")
+	}
+}
+
 func TestPollTrafficHandlesStreamingEndpoint(t *testing.T) {
 	stop := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

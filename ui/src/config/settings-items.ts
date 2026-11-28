@@ -30,6 +30,9 @@ export const DEFAULT_SETTINGS_MENU_ORDER = [
   SETTINGS_MENU_KEY.panelHistory,
   SETTINGS_MENU_KEY.panelDns,
   SETTINGS_MENU_KEY.panelBackend,
+  SETTINGS_MENU_KEY.panelNodes,
+  SETTINGS_MENU_KEY.panelEvents,
+  SETTINGS_MENU_KEY.panelDoctor,
   SETTINGS_MENU_KEY.panelRouteTest,
 ]
 
@@ -46,6 +49,9 @@ export const SETTINGS_MENU_LABELS: Record<SETTINGS_MENU_KEY, string> = {
   [SETTINGS_MENU_KEY.panelDns]: 'panel-dns',
   [SETTINGS_MENU_KEY.panelBackend]: 'panelBackendSettings',
   [SETTINGS_MENU_KEY.panelRouteTest]: 'panelRouteTest',
+  [SETTINGS_MENU_KEY.panelNodes]: 'panel-nodes',
+  [SETTINGS_MENU_KEY.panelEvents]: 'panel-events',
+  [SETTINGS_MENU_KEY.panelDoctor]: 'panel-doctor',
 }
 
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
@@ -536,6 +542,48 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         label: 'panelBackendSettingsEntry',
         section: 'settingsSectionPanel',
         keywords: ['quic', 'mixed', 'ebpf', 'dns_mode', '后端'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelNodes,
+    label: 'panelNodes',
+    description: 'panelNodesDescription',
+    icon: SETTINGS_PANEL_ICONS.panelNodes,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelNodes}.list`,
+        label: 'panelNodesEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['outbound', 'node', 'proxy', '节点'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelEvents,
+    label: 'panelEvents',
+    description: 'panelEventsDescription',
+    icon: SETTINGS_PANEL_ICONS.panelEvents,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelEvents}.journal`,
+        label: 'panelEventsEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['journal', 'notification', 'events', '事件'],
+      },
+    ],
+  },
+  {
+    key: SETTINGS_MENU_KEY.panelDoctor,
+    label: 'panelDoctor',
+    description: 'panelDoctorDescription',
+    icon: SETTINGS_PANEL_ICONS.panelDoctor,
+    items: [
+      {
+        key: `${SETTINGS_MENU_KEY.panelDoctor}.health`,
+        label: 'panelDoctorEntry',
+        section: 'settingsSectionPanel',
+        keywords: ['health', 'doctor', 'diagnostics', '健康', '诊断'],
       },
     ],
   },

@@ -28,11 +28,14 @@ const MaxSamples = 7 * 24 * 60
 
 // Sample is one minute of traffic.
 type Sample struct {
-	T    int64             `json:"t"`
-	Up   uint64            `json:"up"`
-	Down uint64            `json:"down"`
-	CPU  float64           `json:"cpu,omitempty"`
-	Out  map[string]uint64 `json:"out,omitempty"`
+	T        int64             `json:"t"`
+	Up       uint64            `json:"up"` // estimated bytes observed during successful one-second samples
+	Down     uint64            `json:"down"`
+	Samples  uint64            `json:"samples,omitempty"` // number of successful one-second rate samples
+	UpPeak   uint64            `json:"up_peak,omitempty"` // maximum observed bytes/second in this minute
+	DownPeak uint64            `json:"down_peak,omitempty"`
+	CPU      float64           `json:"cpu,omitempty"`
+	Out      map[string]uint64 `json:"out,omitempty"`
 }
 
 // Store accumulates samples and owns the JSONL file.
@@ -140,19 +143,27 @@ func (st *Store) Compact() {
 
 // Point is a downsampled chart point.
 type Point struct {
-	T    int64             `json:"t"`
-	Up   uint64            `json:"up"`
-	Down uint64            `json:"down"`
-	CPU  float64           `json:"cpu,omitempty"`
-	Out  map[string]uint64 `json:"out,omitempty"`
+	T         int64             `json:"t"`
+	Up        uint64            `json:"up"` // average bytes/second over covered samples
+	Down      uint64            `json:"down"`
+	UpBytes   uint64            `json:"up_bytes"`
+	DownBytes uint64            `json:"down_bytes"`
+	Samples   uint64            `json:"samples"`
+	Coverage  float64           `json:"coverage"` // fraction of the bucket covered by successful samples
+	CPU       float64           `json:"cpu,omitempty"`
+	Out       map[string]uint64 `json:"out,omitempty"`
 }
 
 // Summary carries the range statistics shown beside the chart.
 type Summary struct {
-	DownPeak uint64 `json:"down_peak"`
-	DownAvg  uint64 `json:"down_avg"`
-	UpPeak   uint64 `json:"up_peak"`
-	UpAvg    uint64 `json:"up_avg"`
+	DownPeak  uint64  `json:"down_peak"` // bytes/second
+	DownAvg   uint64  `json:"down_avg"`  // bytes/second over observed sample time
+	UpPeak    uint64  `json:"up_peak"`
+	UpAvg     uint64  `json:"up_avg"`
+	DownBytes uint64  `json:"down_bytes"`
+	UpBytes   uint64  `json:"up_bytes"`
+	Samples   uint64  `json:"samples"`
+	Coverage  float64 `json:"coverage"`
 }
 
 // RangeResult is the /api/history body.
@@ -203,6 +214,14 @@ func (st *Store) Range(name string, bucketSeconds int64) RangeResult {
 		window = time.Hour
 		name = "1h"
 	}
+	// Keep caller-supplied bucket sizes from generating unbounded gap points.
+	minBucket := (int64(window.Seconds()) + 999) / 1000
+	if minBucket < 1 {
+		minBucket = 1
+	}
+	if bucketSeconds < minBucket {
+		bucketSeconds = minBucket
+	}
 	cutoff := time.Now().Add(-window).Unix()
 
 	var inRange []Sample
@@ -213,7 +232,7 @@ func (st *Store) Range(name string, bucketSeconds int64) RangeResult {
 	}
 
 	points := bucketize(inRange, bucketSeconds)
-	summary := summarize(inRange)
+	summary := summarize(inRange, int64(window.Seconds()))
 	return RangeResult{
 		Range:   name,
 		Bucket:  bucketSeconds,
@@ -244,8 +263,12 @@ func bucketize(samples []Sample, bucket int64) []Point {
 			buckets[key] = point
 			keys = append(keys, key)
 		}
-		point.Up += sample.Up
-		point.Down += sample.Down
+		point.UpBytes += sample.Up
+		point.DownBytes += sample.Down
+		point.Samples += sample.Samples
+		if sample.Samples == 0 {
+			point.Samples += 60
+		} // legacy history records represented one complete minute
 		if sample.CPU > point.CPU {
 			point.CPU = sample.CPU
 		}
@@ -259,31 +282,62 @@ func bucketize(samples []Sample, bucket int64) []Point {
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	if len(keys) > 1 {
+		first, last := keys[0], keys[len(keys)-1]
+		for key := first; key <= last; key += bucket {
+			if _, exists := buckets[key]; !exists {
+				buckets[key] = &Point{T: key}
+				keys = append(keys, key)
+			}
+		}
+		sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	}
 	out := make([]Point, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, *buckets[key])
+		p := *buckets[key]
+		seconds := float64(p.Samples)
+		if seconds > 0 {
+			p.Up = uint64(float64(p.UpBytes) / seconds)
+			p.Down = uint64(float64(p.DownBytes) / seconds)
+		}
+		p.Coverage = seconds / float64(bucket)
+		if p.Coverage > 1 {
+			p.Coverage = 1
+		}
+		out = append(out, p)
 	}
 	return out
 }
 
-func summarize(samples []Sample) Summary {
-	var downPeak, upPeak, downSum, upSum uint64
+func summarize(samples []Sample, windowSeconds int64) Summary {
+	var result Summary
 	for _, sample := range samples {
-		if sample.Down > downPeak {
-			downPeak = sample.Down
+		result.UpBytes += sample.Up
+		result.DownBytes += sample.Down
+		count := sample.Samples
+		if count == 0 {
+			count = 60
+		} // legacy rows were complete one-minute buckets
+		result.Samples += count
+		upPeak, downPeak := sample.UpPeak, sample.DownPeak
+		if upPeak > result.UpPeak {
+			result.UpPeak = upPeak
 		}
-		if sample.Up > upPeak {
-			upPeak = sample.Up
+		if downPeak > result.DownPeak {
+			result.DownPeak = downPeak
 		}
-		downSum += sample.Down
-		upSum += sample.Up
 	}
-	summary := Summary{DownPeak: downPeak, UpPeak: upPeak}
-	if len(samples) > 0 {
-		summary.DownAvg = downSum / uint64(len(samples))
-		summary.UpAvg = upSum / uint64(len(samples))
+	if result.Samples > 0 {
+		result.UpAvg = result.UpBytes / result.Samples
+		result.DownAvg = result.DownBytes / result.Samples
 	}
-	return summary
+	if windowSeconds > 0 {
+		result.Coverage = float64(result.Samples) / float64(windowSeconds)
+	}
+	if result.Coverage > 1 {
+		result.Coverage = 1
+	}
+	return result
 }
 
 // PerMinute aggregates the raw per-minute outbound map for the donut: total

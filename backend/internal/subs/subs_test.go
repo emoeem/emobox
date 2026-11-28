@@ -1,7 +1,11 @@
 package subs
 
 import (
+	"context"
 	"encoding/base64"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -31,6 +35,90 @@ func writeConfig(t *testing.T, s *settings.Settings, text string) {
 	t.Helper()
 	if err := writeConfigFile(s, text); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPinnedDialContextRejectsLoopbackAndLinkLocal(t *testing.T) {
+	for _, address := range []string{"127.0.0.1:80", "[::1]:80", "169.254.169.254:80"} {
+		conn, err := pinnedDialContext(context.Background(), "tcp", address)
+		if conn != nil {
+			conn.Close()
+		}
+		if err == nil {
+			t.Errorf("pinnedDialContext(%q) unexpectedly connected", address)
+		}
+	}
+}
+
+func TestBlockedIPRejectsSpecialRangesButAllowsPrivateLAN(t *testing.T) {
+	for _, address := range []string{"127.0.0.1", "::1", "169.254.169.254", "100.100.100.200", "fe80::1", "224.0.0.1", "::"} {
+		if !blockedIP(net.ParseIP(address)) {
+			t.Errorf("%s should be blocked", address)
+		}
+	}
+	for _, address := range []string{"192.168.1.10", "10.0.0.2", "172.16.1.2", "2001:4860:4860::8888"} {
+		if blockedIP(net.ParseIP(address)) {
+			t.Errorf("%s should be allowed", address)
+		}
+	}
+}
+
+func TestConfiguredLoopbackProxyRemainsUsable(t *testing.T) {
+	st, s := newTestSubs(t)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "93.184.216.34" {
+			t.Errorf("proxy received unexpected target: %s", r.URL.String())
+		}
+		_, _ = w.Write([]byte("subscription-data"))
+	}))
+	defer proxy.Close()
+	s.Data["subscription_proxy"] = proxy.URL
+	ok, body, _ := st.httpFetch("http://93.184.216.34/sub")
+	if !ok || body != "subscription-data" {
+		t.Fatalf("fetch through loopback proxy failed: ok=%v body=%q", ok, body)
+	}
+}
+
+func TestSubscriptionRedirectPolicyRejectsUnsafeTargets(t *testing.T) {
+	for _, target := range []string{
+		"http://127.0.0.1/admin",
+		"http://[::1]/admin",
+		"http://169.254.169.254/latest/meta-data/",
+		"ftp://example.com/sub",
+	} {
+		req, err := http.NewRequest(http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateSubscriptionRedirect(req, nil); err == nil {
+			t.Errorf("redirect target %q should be rejected", target)
+		}
+	}
+	via := make([]*http.Request, 10)
+	req, _ := http.NewRequest(http.MethodGet, "https://example.com/sub", nil)
+	if err := validateSubscriptionRedirect(req, via); err == nil {
+		t.Fatal("redirect chain longer than 10 should be rejected")
+	}
+}
+
+func TestSchedulerStartStopIsIdempotent(t *testing.T) {
+	st, s := newTestSubs(t)
+	s.DryRun = false
+	scheduler := &Scheduler{Subs: st, S: s}
+	scheduler.Start()
+	scheduler.Start()
+	scheduler.Stop()
+	scheduler.Stop()
+	select {
+	case <-scheduler.stop:
+	default:
+		t.Fatal("scheduler stop signal was not closed")
+	}
+	scheduler.Start()
+	select {
+	case <-scheduler.stop:
+	default:
+		t.Fatal("scheduler unexpectedly restarted after Stop")
 	}
 }
 

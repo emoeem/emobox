@@ -25,11 +25,21 @@ jobs:
       - run: pnpm lint
       - run: pnpm type-check
       - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emobox-ui-dist
+          path: ui/dist/
+          if-no-files-found: error
 
   backend:
     runs-on: ubuntu-latest
+    needs: ui
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emobox-ui-dist
+          path: backend/internal/httpapi/embed_ui/dist
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
@@ -40,6 +50,33 @@ jobs:
       - name: Test
         working-directory: backend
         run: go test ./...
-      - name: Build (placeholder UI embed)
+      - name: Race test critical packages
+        working-directory: backend
+        run: go test -race ./internal/settings ./internal/subs ./internal/history ./internal/httpapi ./internal/singbox
+      - name: Build (production UI embedded)
         working-directory: backend
         run: go build -trimpath -o emobox ./cmd/emobox
+      - name: Smoke test embedded UI
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          port=19096
+          cat > "$tmp/panel.json" <<EOF
+          {"listen":"127.0.0.1","port":$port,"state_dir":"$tmp/state","sing_box_config":"$tmp/sing-box.json"}
+          EOF
+          printf '{"inbounds":[],"outbounds":[]}\n' > "$tmp/sing-box.json"
+          ./emobox --config "$tmp/panel.json" --dry-run --listen 127.0.0.1 --port "$port" &
+          pid=$!
+          cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$tmp"; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent "http://127.0.0.1:$port/api/ping" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "http://127.0.0.1:$port/api/ping" | grep -q '"auth_required":true'
+          curl --fail --silent "http://127.0.0.1:$port/" | grep -q '<title>emobox</title>'
+          curl --fail --silent "http://127.0.0.1:$port/manifest.webmanifest" | grep -q '"name":"emobox"'
+          status="$(curl --silent --output /dev/null --write-out "%{http_code}" "http://127.0.0.1:$port/api/state")"
+          test "$status" = "401"

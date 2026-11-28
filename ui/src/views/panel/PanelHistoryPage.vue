@@ -1,7 +1,10 @@
 <template>
-  <div>
-    <div class="mb-4 flex items-center justify-between">
-      <h1 class="text-xl font-medium">{{ t('panel-history') }}</h1>
+  <div class="panel-page">
+    <header class="panel-page-header">
+      <div>
+        <h1>{{ t('panel-history') }}</h1>
+        <p class="panel-page-subtitle">平均速率按成功采样时长计算；流量总量为采样期间估算值</p>
+      </div>
       <div class="flex gap-1">
         <button
           v-for="range in RANGES"
@@ -13,7 +16,7 @@
           {{ range }}
         </button>
       </div>
-    </div>
+    </header>
 
     <div
       v-if="loading"
@@ -21,9 +24,10 @@
     >
       <span class="loading loading-spinner" />
     </div>
+    <div v-if="error" class="alert alert-error mb-4 text-sm">{{ error }}</div>
     <template v-else>
-      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
-        <h2 class="mb-2 font-medium">{{ t('panelHistoryRates') }}</h2>
+      <div class="card mb-4 p-4">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 class="font-medium">{{ t('panelHistoryRates') }}</h2><span class="text-base-content/50 text-xs">单位：Bytes/s · 覆盖率 {{ Math.round(Number(summary.coverage ?? 0) * 100) }}%</span></div>
         <div
           ref="ratesChartRef"
           class="h-56 w-full"
@@ -34,19 +38,19 @@
         </div>
       </div>
 
-      <div class="card bg-base-100 border-base-300 mb-4 border p-4">
-        <h2 class="mb-2 font-medium">{{ t('panelHistoryByNode') }}</h2>
+      <div class="card mb-4 p-4">
+        <div class="mb-2"><h2 class="font-medium">{{ t('panelHistoryByNode') }}</h2><p class="panel-page-subtitle">按连接快照累计的出站下载字节；不推算未采集区间的平均速率</p></div>
         <div
           ref="nodesChartRef"
           class="h-64 w-full"
         />
         <div class="mt-3 overflow-x-auto">
-          <table class="table table-xs">
+          <table class="table-xs table">
             <thead>
               <tr>
                 <th>{{ t('panelHistoryNode') }}</th>
                 <th>{{ t('panelHistoryDownload') }}</th>
-              </tr>
+                              </tr>
             </thead>
             <tbody>
               <tr
@@ -72,15 +76,18 @@
         </div>
       </div>
 
-      <div class="card bg-base-100 border-base-300 border p-4">
+      <div class="card p-4">
         <h2 class="mb-2 font-medium">{{ t('panelHistoryPoints') }}</h2>
         <div class="scrollbar-hidden max-h-72 overflow-auto">
-          <table class="table table-xs">
+          <table class="table-xs table">
             <thead>
               <tr>
                 <th>{{ t('panelHistoryTime') }}</th>
-                <th>↓</th>
-                <th>↑</th>
+                <th>↓ 平均速率</th>
+                <th>↑ 平均速率</th>
+                <th>↓ 流量</th>
+                <th>↑ 流量</th>
+                <th>采样覆盖</th>
               </tr>
             </thead>
             <tbody>
@@ -91,8 +98,11 @@
                 <td class="font-mono text-xs">
                   {{ new Date(point.t * 1000).toLocaleTimeString() }}
                 </td>
-                <td>{{ prettyBytesHelper(point.down) }}/s</td>
-                <td>{{ prettyBytesHelper(point.up) }}/s</td>
+                <td>{{ point.samples ? prettyBytesHelper(point.down ?? 0) + '/s' : '—' }}</td>
+                <td>{{ point.samples ? prettyBytesHelper(point.up ?? 0) + '/s' : '—' }}</td>
+                <td>{{ prettyBytesHelper(point.down_bytes) }}</td>
+                <td>{{ prettyBytesHelper(point.up_bytes) }}</td>
+                <td>{{ Math.round((point.coverage ?? 0) * 100) }}%</td>
               </tr>
             </tbody>
           </table>
@@ -110,10 +120,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-const RANGES = ['1h', '6h', '24h', '7d'] as const
+const RANGES = ['10m', '1h', '6h', '24h', '7d'] as const
 const currentRange = ref<(typeof RANGES)[number]>('1h')
 const loading = ref(true)
-const points = ref<Array<{ t: number; up: number; down: number; out?: Record<string, number> }>>([])
+const error = ref('')
+const points = ref<Array<{ t: number; up: number | null; down: number | null; up_bytes: number; down_bytes: number; samples: number; coverage: number; out?: Record<string, number> }>>([])
 const summary = ref<Record<string, number>>({})
 
 const ratesChartRef = ref<HTMLDivElement>()
@@ -123,10 +134,16 @@ let nodesChart: echarts.ECharts | null = null
 
 const reload = async () => {
   loading.value = true
+  error.value = ''
   try {
     const { data } = await fetchHistory({ range: currentRange.value })
+    if (data.ok === false) throw new Error(data.message || '读取历史数据失败')
     points.value = (data.points ?? []) as typeof points.value
     summary.value = data.summary ?? {}
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+    points.value = []
+    summary.value = {}
   } finally {
     loading.value = false
   }
@@ -154,9 +171,7 @@ const nodeTotals = computed(() => {
 const nodeRanking = computed(() => nodeTotals.value.slice(0, 20))
 
 const renderCharts = () => {
-  const timeLabels = points.value.map((point) =>
-    new Date(point.t * 1000).toLocaleTimeString(),
-  )
+  const timeLabels = points.value.map((point) => new Date(point.t * 1000).toLocaleTimeString())
 
   if (ratesChartRef.value) {
     ratesChart ??= echarts.init(ratesChartRef.value)
@@ -173,7 +188,7 @@ const renderCharts = () => {
         {
           name: '↓',
           type: 'line',
-          data: points.value.map((point) => point.down),
+          data: points.value.map((point) => point.samples > 0 ? point.down : null),
           showSymbol: false,
           smooth: true,
           lineStyle: { width: 1.5 },
@@ -181,7 +196,7 @@ const renderCharts = () => {
         {
           name: '↑',
           type: 'line',
-          data: points.value.map((point) => point.up),
+          data: points.value.map((point) => point.samples > 0 ? point.up : null),
           showSymbol: false,
           smooth: true,
           lineStyle: { width: 1.5 },
@@ -234,10 +249,12 @@ const onResize = () => {
 }
 
 const summaryCards = computed(() => [
-  { label: '↓ peak', value: prettyBytesHelper(summary.value['down_peak'] ?? 0) + '/s' },
-  { label: '↓ avg', value: prettyBytesHelper(summary.value['down_avg'] ?? 0) + '/s' },
-  { label: '↑ peak', value: prettyBytesHelper(summary.value['up_peak'] ?? 0) + '/s' },
-  { label: '↑ avg', value: prettyBytesHelper(summary.value['up_avg'] ?? 0) + '/s' },
+  { label: '↓ 峰值速率', value: summary.value['down_peak'] ? prettyBytesHelper(summary.value['down_peak']) + '/s' : '暂无可用峰值' },
+  { label: '↓ 平均速率', value: prettyBytesHelper(summary.value['down_avg'] ?? 0) + '/s' },
+  { label: '↑ 峰值速率', value: summary.value['up_peak'] ? prettyBytesHelper(summary.value['up_peak']) + '/s' : '暂无可用峰值' },
+  { label: '↑ 平均速率', value: prettyBytesHelper(summary.value['up_avg'] ?? 0) + '/s' },
+  { label: '↓ 流量总量', value: prettyBytesHelper(summary.value['down_bytes'] ?? 0) },
+  { label: '↑ 流量总量', value: prettyBytesHelper(summary.value['up_bytes'] ?? 0) },
 ])
 
 onMounted(() => {

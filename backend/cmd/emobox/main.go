@@ -5,11 +5,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/emoeem/emobox/backend/internal/bootstrap"
@@ -79,12 +82,13 @@ func run() int {
 	handler := httpapi.New(*deps)
 
 	addr := s.ListenAddr()
-	// No WriteTimeout: the panel proxies long-lived streams. The header/idle
-	// limits still stop slowloris-style clients from pinning connections.
+	// No WriteTimeout: the panel proxies long-lived streams. Read deadlines
+	// bound slow headers and request bodies without limiting response streams.
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 	logf("sing-box panel %s 监听 http://%s/", version, addr)
@@ -99,10 +103,32 @@ func run() int {
 
 	scheduler := &subs.Scheduler{Subs: deps.Subs, S: s}
 	scheduler.Start()
+	defer scheduler.Stop()
 
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		logf("退出：%v", err)
-		return 1
+	signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	serverErr := make(chan error, 1)
+	go func() { serverErr <- server.ListenAndServe() }()
+
+	select {
+	case err := <-serverErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logf("退出：%v", err)
+			return 1
+		}
+	case <-signalCtx.Done():
+		logf("收到退出信号，正在停止 HTTP 服务…")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logf("HTTP 服务优雅关闭失败：%v", err)
+			_ = server.Close()
+			return 1
+		}
+		if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logf("HTTP 服务关闭异常：%v", err)
+			return 1
+		}
 	}
 	return 0
 }

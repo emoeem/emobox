@@ -44,15 +44,15 @@ export default defineConfig({
         // The globe is lazy-loaded, but its local textures and bundled attribution must
         // remain available after the first PWA install/update for offline cache reuse.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webp,jpg,md}'],
-        // The main chunk sits at ~1.75 MiB — under Workbox's 2 MiB default, but not
-        // by enough to rely on. Keep the ceiling raised so it can't silently fall out
-        // of the precache (and stop working offline) the next time it grows a little.
+        // Keep the app shell and lazy-loaded route chunks available offline.
+        // The ceiling is intentionally explicit so a larger route is not silently
+        // omitted from the precache after a dependency or UI change.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       manifest: {
-        name: 'zashboard',
-        short_name: 'zashboard',
-        description: 'a dashboard using clash api',
+        name: 'emobox',
+        short_name: 'emobox',
+        description: 'sing-box management dashboard',
         theme_color: '#000000',
         icons: [
           {

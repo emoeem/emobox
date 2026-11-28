@@ -8,7 +8,7 @@ import (
 )
 
 func TestParseLineExtractsDomainAndType(t *testing.T) {
-	line := "2026-11-01T16:20:31+08:00 host sing-box[4242]: dns: exchange domain[www.example.com] type[A] with[tls://1.1.1.1] elapsed[42ms]"
+	line := "2026-11-01T16:20:31+08:00 host sing-box[4242]: dns: exchange domain[www.example.com] type[A] with[tls://1.1.1.1] elapsed[42ms] response received"
 	entry, ok := ParseLine(line)
 	if !ok {
 		t.Fatalf("expected the line to parse")
@@ -34,7 +34,7 @@ func TestParseLineExtractsDomainAndType(t *testing.T) {
 }
 
 func TestParseLineHandlesKeyValueFormat(t *testing.T) {
-	line := "2026-11-01T16:21:00+08:00 host sing-box[4242]: dns: resolve google.com type=HTTPS server=https://dns.google elapsed=180ms client=192.168.1.5:5555"
+	line := "2026-11-01T16:21:00+08:00 host sing-box[4242]: dns: resolve google.com type=HTTPS server=https://dns.google elapsed=180ms client=192.168.1.5:5555 resolved"
 	entry, ok := ParseLine(line)
 	if !ok {
 		t.Fatalf("expected the line to parse")
@@ -87,7 +87,7 @@ func TestParseLineToleratesMissingFields(t *testing.T) {
 	if entry.Domain != "a.example" {
 		t.Errorf("domain = %q", entry.Domain)
 	}
-	if entry.ElapsedMs != 0 || entry.Type != "" || entry.Upstream != "" {
+	if entry.ElapsedMs != 0 || entry.Type != "" || entry.Upstream != "" || entry.Status != StatusUnknown {
 		t.Errorf("expected empty optional fields, got %+v", entry)
 	}
 }
@@ -145,5 +145,16 @@ func TestNewestIsNewestFirstAndLimited(t *testing.T) {
 	out := newest(entries, 2)
 	if len(out) != 2 || out[0].At != 3 || out[1].At != 2 {
 		t.Fatalf("newest = %+v", out)
+	}
+}
+
+func TestParseLineHonorsExplicitTimezoneOffset(t *testing.T) {
+	entry, ok := ParseLine("2026-11-01T16:20:31+08:00 h sing-box[1]: dns: exchange domain[a.example] response received")
+	if !ok {
+		t.Fatal("expected line to parse")
+	}
+	want := time.Date(2026, 11, 1, 8, 20, 31, 0, time.UTC).UnixMilli()
+	if entry.At != want {
+		t.Fatalf("timestamp = %d, want %d", entry.At, want)
 	}
 }

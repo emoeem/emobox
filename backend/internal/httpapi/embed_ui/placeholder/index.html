@@ -1,54 +1,24 @@
 <!doctype html>
-<html lang="">
+<html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <title>zashboard</title>
-    <meta
-      name="viewport"
-      content="user-scalable=no, width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
-    />
-    <meta
-      name="description"
-      content="A dashboard using clash API"
-    />
-    <link
-      rel="apple-touch-icon"
-      href="./apple-touch-icon.png"
-    />
-    <link
-      rel="icon"
-      href="./favicon.ico"
-      sizes="48x48"
-    />
-    <link
-      id="favicon"
-      rel="icon"
-      href="./favicon.svg"
-      sizes="any"
-      type="image/svg+xml"
-    />
-    <meta
-      name="theme-color"
-      content="#FFFFFF"
-    />
-    <script type="module" crossorigin src="./assets/index-CXzY_J0_.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DuvOa-n1.css">
-  <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
-  <body class="h-dvh w-screen">
-    <div id="app"></div>
-    <script>
-      ;(function () {
-        const media = window.matchMedia('(prefers-color-scheme: dark)')
-        const favicon = document.getElementById('favicon')
-        const setFavicon = (isDark) => {
-          favicon.href = isDark ? './favicon-dark.svg' : './favicon.svg'
-        }
-
-        media.addEventListener('change', () => {
-          setFavicon(media.matches)
-        })
-        setFavicon(media.matches)
-      })()
-    </script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#181825" />
+    <title>emobox UI is not built</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #181825; color: #cdd6f4; }
+      body { min-height: 100vh; margin: 0; display: grid; place-items: center; }
+      main { width: min(34rem, calc(100% - 3rem)); padding: 2rem; border: 1px solid #45475a; border-radius: 1rem; background: #1e1e2e; }
+      h1 { margin-top: 0; color: #cba6f7; }
+      code { color: #f9e2af; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>emobox</h1>
+      <p>The production dashboard has not been embedded in this binary.</p>
+      <p>Build the frontend and rebuild the Go service with <code>make backend</code>.</p>
+    </main>
   </body>
 </html>

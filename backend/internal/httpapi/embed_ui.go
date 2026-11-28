@@ -17,15 +17,20 @@ var stagedUIFS embed.FS
 //go:embed all:embed_ui/placeholder
 var placeholderFS embed.FS
 
-// embeddedUI prefers the staged dist and falls back to the placeholder when
-// the dist has not been staged (detected by the absence of index.html).
-var embeddedUI = func() fs.FS {
-	if _, err := fs.Stat(stagedUIFS, "index.html"); err == nil {
-		return stagedUIFS
+// selectEmbeddedUI prefers the production dist and falls back to the
+// placeholder when the dist has not been staged. go:embed paths are relative
+// to this package, so the dist root must be stripped before serving files.
+func selectEmbeddedUI(staged, placeholder fs.FS) fs.FS {
+	if _, err := fs.Stat(staged, "embed_ui/dist/index.html"); err == nil {
+		if sub, err := fs.Sub(staged, "embed_ui/dist"); err == nil {
+			return sub
+		}
 	}
-	sub, err := fs.Sub(placeholderFS, "embed_ui/placeholder")
+	sub, err := fs.Sub(placeholder, "embed_ui/placeholder")
 	if err != nil {
 		panic(err)
 	}
 	return sub
-}()
+}
+
+var embeddedUI = selectEmbeddedUI(stagedUIFS, placeholderFS)

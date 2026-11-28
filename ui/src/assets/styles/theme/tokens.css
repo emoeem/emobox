@@ -24,3 +24,15 @@
   --color-base-border: var(--color-base-border);
   --color-backend-online: var(--color-backend-online);
 }
+
+
+[data-theme='catppuccin-mocha'] {
+  --color-base-150: #242438;
+  --color-base-border: color-mix(in srgb, #cdd6f4 11%, transparent);
+  --color-low-latency: #a6e3a1;
+  --color-medium-latency: #f9e2af;
+  --color-high-latency: #f38ba8;
+  --color-backend-online: #a6e3a1;
+  --radius-field: 0.625rem;
+  --radius-selector: 0.5rem;
+}
