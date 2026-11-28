@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 func logf(format string, args ...any) {
@@ -24,7 +24,7 @@ func logf(format string, args ...any) {
 }
 
 // Version is overridden at build time via -ldflags.
-var Version = "0.2.0"
+var Version = "1.0.0"
 
 // Defaults mirror DEFAULT_CONFIG in the Python backend.
 const (
@@ -34,9 +34,11 @@ const (
 	DefaultService                    = "sing-box"
 	DefaultSingBoxBin                 = "/usr/bin/sing-box"
 	DefaultClashAPI                   = "http://127.0.0.1:9090"
-	DefaultStateDir                   = "/var/lib/sing-box-panel"
-	DefaultUIDir                      = "/usr/share/sing-box-panel/ui"
-	DefaultZashboardDir               = "/usr/share/sing-box-panel/zashboard"
+	DefaultStateDir                   = "/var/lib/emobox"
+	// DefaultUIDir is empty on purpose: the UI dist is go:embed'ed into the
+	// binary and served from memory. A panel.json ui_dir pointing at a real
+	// directory overrides the embedded copy (dev workflow).
+	DefaultUIDir                      = ""
 	DefaultSubscriptionProxy          = "http://127.0.0.1:7892"
 	DefaultManagedGroup               = "Proxy"
 	DefaultManagedURLTest             = "Auto"
@@ -80,7 +82,7 @@ func Load(path string, dryRun bool) (*Settings, error) {
 		"clash_api":                    DefaultClashAPI,
 		"state_dir":                    DefaultStateDir,
 		"ui_dir":                       DefaultUIDir,
-		"zashboard_dir":                DefaultZashboardDir,
+		"default_theme":                "",
 		"subscription_proxy":           DefaultSubscriptionProxy,
 		"managed_group":                DefaultManagedGroup,
 		"managed_urltest":              DefaultManagedURLTest,
@@ -94,9 +96,9 @@ func Load(path string, dryRun bool) (*Settings, error) {
 		"egress_ip":                    "",
 		"egress_ip_probe_url":          "",
 	}
-	// Python 版默认读取 /etc/sing-box/panel.json；保持一致。
+	// emobox 默认读取 /etc/emobox/panel.json（emobox.install 负责把旧路径迁过来）。
 	if path == "" {
-		path = "/etc/sing-box/panel.json"
+		path = "/etc/emobox/panel.json"
 	}
 	explicitStateDir := false
 	if path != "" {

@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 func TestListReadsGroups(t *testing.T) {

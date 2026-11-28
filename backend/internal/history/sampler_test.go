@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 // Clash's /traffic is a stream: it sends one object per second and never

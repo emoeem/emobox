@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/policy"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/singbox"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/policy"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/singbox"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 // Subscriptions owns subscriptions.json and managed.json.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 func str(t *testing.T, obj *jsonx.OrderMap, key string) string {

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 	"gopkg.in/yaml.v3"
 )
 

@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 // Ebpf owns policy reads/writes and the probe passthrough.

@@ -8,34 +8,36 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/clashapi"
-	"github.com/emoeem/dracpanel/backend/internal/dnslog"
-	"github.com/emoeem/dracpanel/backend/internal/dnsprobe"
-	"github.com/emoeem/dracpanel/backend/internal/ebpf"
-	"github.com/emoeem/dracpanel/backend/internal/geoip"
-	"github.com/emoeem/dracpanel/backend/internal/history"
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/localip"
-	"github.com/emoeem/dracpanel/backend/internal/meminfo"
-	"github.com/emoeem/dracpanel/backend/internal/nodes"
-	"github.com/emoeem/dracpanel/backend/internal/notifications"
-	"github.com/emoeem/dracpanel/backend/internal/policy"
-	"github.com/emoeem/dracpanel/backend/internal/profiles"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/singbox"
-	"github.com/emoeem/dracpanel/backend/internal/subs"
-	"github.com/emoeem/dracpanel/backend/internal/sysproxy"
-	"github.com/emoeem/dracpanel/backend/internal/systemd"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/clashapi"
+	"github.com/emoeem/emobox/backend/internal/dnslog"
+	"github.com/emoeem/emobox/backend/internal/dnsprobe"
+	"github.com/emoeem/emobox/backend/internal/ebpf"
+	"github.com/emoeem/emobox/backend/internal/geoip"
+	"github.com/emoeem/emobox/backend/internal/history"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/localip"
+	"github.com/emoeem/emobox/backend/internal/meminfo"
+	"github.com/emoeem/emobox/backend/internal/nodes"
+	"github.com/emoeem/emobox/backend/internal/notifications"
+	"github.com/emoeem/emobox/backend/internal/policy"
+	"github.com/emoeem/emobox/backend/internal/profiles"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/singbox"
+	"github.com/emoeem/emobox/backend/internal/subs"
+	"github.com/emoeem/emobox/backend/internal/sysproxy"
+	"github.com/emoeem/emobox/backend/internal/systemd"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 // Deps bundles every subsystem the handlers need.
@@ -379,11 +381,6 @@ func (h *Handler) handleState(w http.ResponseWriter, r *http.Request) {
 			officialURL = "http://127.0.0.1:9091/dashboard/"
 		}
 	}
-	zashboardAvailable := false
-	if info, err := os.Stat(filepath.Join(s.String("zashboard_dir"), "index.html")); err == nil && !info.IsDir() {
-		zashboardAvailable = true
-	}
-
 	out := jsonx.NewOrderMap()
 	out.Set("ok", true)
 	out.Set("version", version)
@@ -394,6 +391,9 @@ func (h *Handler) handleState(w http.ResponseWriter, r *http.Request) {
 		features = append(features, feature)
 	}
 	out.Set("features", features)
+	// default_theme is advisory: the UI falls back to its own default when the
+	// value is empty. It never locks the user into a palette.
+	out.Set("default_theme", s.String("default_theme"))
 	out.Set("mode", mode)
 	out.Set("inbounds", stringsToAny(inbounds))
 	// `mode`/`inbounds` are the original contract; `capture` is the richer one
@@ -423,8 +423,6 @@ func (h *Handler) handleState(w http.ResponseWriter, r *http.Request) {
 	out.Set("dry_run", s.DryRun)
 	out.Set("clash_api", s.String("clash_api"))
 	out.Set("clash_secret", s.ClashSecret())
-	out.Set("zash_setup_url", zashSetupURL(s))
-	out.Set("zashboard_available", zashboardAvailable)
 	out.Set("official_dashboard_url", officialURL)
 	out.Set("official_dashboard_available", dashboardAvailable)
 	out.Set("metacubexd_url", metacubexdURL(s, cfg))
@@ -509,30 +507,6 @@ func stringsToAny(list []string) []jsonx.Value {
 		out = append(out, item)
 	}
 	return out
-}
-
-func zashSetupURL(s *settings.Settings) string {
-	parsed, err := url.Parse(s.String("clash_api"))
-	host, port := "127.0.0.1", "9090"
-	if err == nil {
-		if parsed.Hostname() != "" {
-			host = parsed.Hostname()
-		}
-		if parsed.Port() != "" {
-			port = parsed.Port()
-		}
-		protocol := parsed.Scheme
-		if protocol == "" {
-			protocol = "http"
-		}
-		query := url.Values{}
-		query.Set("hostname", host)
-		query.Set("port", port)
-		query.Set("secret", s.ClashSecret())
-		query.Set("protocol", protocol)
-		return "/dash/#/setup?" + query.Encode()
-	}
-	return "/dash/#/setup?"
 }
 
 func metacubexdURL(s *settings.Settings, cfg *jsonx.OrderMap) string {
@@ -1478,21 +1452,47 @@ var contentTypes = map[string]string{
 
 func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	target := unquote(r.URL.Path)
-	if target == "/dash" {
-		w.Header().Set("Location", "/dash/")
-		w.WriteHeader(302)
-		return
-	}
-	if strings.HasPrefix(target, "/dash/") {
-		h.serve(w, r, h.Deps.S.String("zashboard_dir"), strings.TrimPrefix(target, "/dash/"), true)
-		return
-	}
 	rel := strings.TrimPrefix(target, "/")
 	if rel == "" {
 		rel = "index.html"
 	}
 	rel = strings.TrimPrefix(rel, "ui/")
-	h.serve(w, r, h.Deps.S.String("ui_dir"), rel, false)
+	uiDir := h.Deps.S.String("ui_dir")
+	if uiDir != "" {
+		if info, err := os.Stat(filepath.Join(uiDir, "index.html")); err == nil && !info.IsDir() {
+			h.serve(w, r, uiDir, rel, false)
+			return
+		}
+	}
+	// No usable ui_dir: serve the go:embed'ed dist (or the placeholder when the
+	// UI has not been built yet).
+	h.serveFS(w, r, embeddedUI, rel, false)
+}
+
+// serveFS is the in-memory counterpart of serve(): same traversal guard
+// semantics (fs paths are slash-only, so Clean is sufficient) and the same
+// Content-Type map and no-store policy.
+func (h *Handler) serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS, rel string, spa bool) {
+	name := strings.TrimPrefix(path.Clean("/"+rel), "/")
+	raw, err := fs.ReadFile(fsys, name)
+	if err != nil && spa {
+		raw, err = fs.ReadFile(fsys, "index.html")
+	}
+	if err != nil {
+		plain(w, r, 404, "not found")
+		return
+	}
+	ctype := contentTypes[strings.ToLower(path.Ext(name))]
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.WriteHeader(200)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(raw)
+	}
 }
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, base, rel string, spa bool) {

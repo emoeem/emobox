@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 // Server is one dns.servers[] entry that can be probed over the network.

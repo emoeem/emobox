@@ -4,8 +4,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 func writeFile(path, text string) error {

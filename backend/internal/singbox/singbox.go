@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/systemd"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/systemd"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 // Result mirrors the {ok, message, backup?} envelope.

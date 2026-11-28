@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 func TestIsGlobalRejectsReservedRanges(t *testing.T) {

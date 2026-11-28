@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 // Clash proxies requests to the core's Clash API.

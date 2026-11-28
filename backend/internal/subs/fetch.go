@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 // maxSubscriptionBytes caps how much of a subscription response we read. A

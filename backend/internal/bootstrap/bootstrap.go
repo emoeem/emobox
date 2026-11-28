@@ -7,22 +7,22 @@
 package bootstrap
 
 import (
-	"github.com/emoeem/dracpanel/backend/internal/clashapi"
-	"github.com/emoeem/dracpanel/backend/internal/dnslog"
-	"github.com/emoeem/dracpanel/backend/internal/dnsprobe"
-	"github.com/emoeem/dracpanel/backend/internal/ebpf"
-	"github.com/emoeem/dracpanel/backend/internal/geoip"
-	"github.com/emoeem/dracpanel/backend/internal/history"
-	"github.com/emoeem/dracpanel/backend/internal/httpapi"
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/meminfo"
-	"github.com/emoeem/dracpanel/backend/internal/notifications"
-	"github.com/emoeem/dracpanel/backend/internal/profiles"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/singbox"
-	"github.com/emoeem/dracpanel/backend/internal/subs"
-	"github.com/emoeem/dracpanel/backend/internal/sysproxy"
-	"github.com/emoeem/dracpanel/backend/internal/systemd"
+	"github.com/emoeem/emobox/backend/internal/clashapi"
+	"github.com/emoeem/emobox/backend/internal/dnslog"
+	"github.com/emoeem/emobox/backend/internal/dnsprobe"
+	"github.com/emoeem/emobox/backend/internal/ebpf"
+	"github.com/emoeem/emobox/backend/internal/geoip"
+	"github.com/emoeem/emobox/backend/internal/history"
+	"github.com/emoeem/emobox/backend/internal/httpapi"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/meminfo"
+	"github.com/emoeem/emobox/backend/internal/notifications"
+	"github.com/emoeem/emobox/backend/internal/profiles"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/singbox"
+	"github.com/emoeem/emobox/backend/internal/subs"
+	"github.com/emoeem/emobox/backend/internal/sysproxy"
+	"github.com/emoeem/emobox/backend/internal/systemd"
 )
 
 // Build constructs the panel's dependency graph and starts the background

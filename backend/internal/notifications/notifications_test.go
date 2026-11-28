@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 func newFeed(t *testing.T) *Feed {

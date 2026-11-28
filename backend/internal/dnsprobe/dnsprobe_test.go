@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 func TestParseServersKeepsProbeableEntries(t *testing.T) {

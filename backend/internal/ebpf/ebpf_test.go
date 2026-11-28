@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 // fakeProc writes a minimal /proc tree with one process whose cmdline is

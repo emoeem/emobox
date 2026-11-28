@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 // Sampler runs the collection loop.

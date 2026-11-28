@@ -1,6 +1,6 @@
-// sing-box-panel — Go port of the local management panel backend.
+// emobox — 多主题的 sing-box eBPF 单一面板（Go 后端，UI 经 go:embed 内嵌）。
 //
-// 设计目标与 Python 版一致：把「改配置 → 校验 → 重启 → 失败回滚」这条安全管线
+// 设计目标继承自 Python 版：把「改配置 → 校验 → 重启 → 失败回滚」这条安全管线
 // 做成可点按钮的东西，并补上订阅/节点生成、eBPF 分应用策略、服务与配置管理。
 package main
 
@@ -12,11 +12,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/bootstrap"
-	"github.com/emoeem/dracpanel/backend/internal/httpapi"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
-	"github.com/emoeem/dracpanel/backend/internal/subs"
-	"github.com/emoeem/dracpanel/backend/internal/sysutil"
+	"github.com/emoeem/emobox/backend/internal/bootstrap"
+	"github.com/emoeem/emobox/backend/internal/httpapi"
+	"github.com/emoeem/emobox/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/subs"
+	"github.com/emoeem/emobox/backend/internal/sysutil"
 )
 
 // version is overridden by -ldflags "-X main.version=...".
@@ -33,7 +33,7 @@ func main() {
 // run owns the whole lifecycle so deferred cleanup happens; os.Exit in main
 // would skip it.
 func run() int {
-	configPath := flag.String("config", "", "面板配置文件（默认 /etc/sing-box/panel.json）")
+	configPath := flag.String("config", "", "面板配置文件（默认 /etc/emobox/panel.json）")
 	port := flag.Int("port", 0, "覆盖监听端口")
 	listen := flag.String("listen", "", "覆盖监听地址")
 	dryRun := flag.Bool("dry-run", false, "不动 systemd，配置写到 /tmp（用于本地测试）")
@@ -42,7 +42,7 @@ func run() int {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("sing-box-panel %s\n", version)
+		fmt.Printf("emobox %s\n", version)
 		return 0
 	}
 

@@ -3,7 +3,7 @@ package nodes
 import (
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 func mustParse(t *testing.T, text string) *jsonx.OrderMap {

@@ -1,4 +1,4 @@
-module github.com/emoeem/dracpanel/backend
+module github.com/emoeem/emobox/backend
 
 go 1.25
 

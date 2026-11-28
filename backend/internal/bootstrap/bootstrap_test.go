@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/emoeem/dracpanel/backend/internal/httpapi"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/httpapi"
+	"github.com/emoeem/emobox/backend/internal/settings"
 )
 
 // stubBin puts fake executables on PATH, mirroring the technique used by the
@@ -110,7 +110,6 @@ exit 0`,
 		"clash_api":          clash.URL,
 		"state_dir":          stateDir,
 		"ui_dir":             uiDir,
-		"zashboard_dir":      filepath.Join(dir, "dash"),
 		"subscription_proxy": "",
 	}
 	raw, err := json.Marshal(panel)

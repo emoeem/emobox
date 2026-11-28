@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
 )
 
 type candidate struct {

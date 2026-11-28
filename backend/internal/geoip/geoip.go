@@ -8,8 +8,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/emoeem/dracpanel/backend/internal/jsonx"
-	"github.com/emoeem/dracpanel/backend/internal/settings"
+	"github.com/emoeem/emobox/backend/internal/jsonx"
+	"github.com/emoeem/emobox/backend/internal/settings"
 	"github.com/oschwald/maxminddb-golang"
 )
 
