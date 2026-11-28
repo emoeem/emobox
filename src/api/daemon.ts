@@ -1,0 +1,573 @@
+import type { DescMessage, DescMethodBiDiStreaming } from "@bufbuild/protobuf";
+import type { Client, Transport } from "@connectrpc/connect";
+import { createClient } from "@connectrpc/connect";
+import { createGrpcWebTransport } from "@connectrpc/connect-web";
+
+import {
+  Connection,
+  ConnectionEventType,
+  DeprecatedWarning,
+  Group,
+  GroupItem,
+  LogLevel,
+  ServiceStatus,
+  ServiceStatus_Type,
+  StartedService,
+  Status,
+} from "../gen/daemon/started_service_pb";
+import {
+  openBidirectionalStream,
+  type BidirectionalStream,
+  type BidirectionalStreamHandlers,
+} from "./bidirectional";
+import { withoutClosedConnectionRows } from "../lib/connectionTools";
+import {
+  appendLatencySample,
+  LATENCY_HISTORY_LIMIT,
+  type LatencySample,
+} from "../lib/latencyHistory";
+import { loadStoredJson, saveStoredJson } from "../lib/storage";
+import { serverConnectUrl, type Server } from "./config";
+import { StreamStore } from "./stream";
+
+export const STATUS_HISTORY_LENGTH = 30;
+export const STATUS_SAMPLE_HISTORY_LENGTH = 3600;
+const LOG_MAX_ENTRIES = 10_000;
+const CLOSED_CONNECTIONS_MAX = 1000;
+
+export interface ServiceStatusData {
+  status: ServiceStatus | null;
+}
+
+export interface StatusHistorySample {
+  at: number;
+  uplink: number;
+  downlink: number;
+  connections: number;
+  memory: number;
+}
+
+export interface StatusData {
+  current: Status | null;
+  uplinkHistory: number[];
+  downlinkHistory: number[];
+  history: StatusHistorySample[];
+}
+
+export interface GroupsData {
+  groups: Group[];
+  loaded: boolean;
+  latencyHistory: Record<string, LatencySample[]>;
+}
+
+export interface ClashModeData {
+  modeList: string[];
+  currentMode: string;
+  loaded: boolean;
+}
+
+export interface LogEntry {
+  id: number;
+  level: LogLevel;
+  message: string;
+  /**
+   * Arrival time, stamped once when the core pushed the line. The stream has no
+   * timestamp of its own, so anything that re-stamps later (e.g. remounting the
+   * logs view) would rewrite history and pile buffered lines into "now".
+   */
+  at: number;
+}
+
+export interface LogsData {
+  entries: LogEntry[];
+  defaultLevel: LogLevel | null;
+}
+
+export interface ConnectionRow {
+  connection: Connection;
+  uplinkRate: number;
+  downlinkRate: number;
+  uplinkTotal: bigint;
+  downlinkTotal: bigint;
+  closedAt: number | null;
+}
+
+export interface ConnectionsData {
+  rows: Map<string, ConnectionRow>;
+  loaded: boolean;
+}
+
+export interface OutboundsData {
+  outbounds: GroupItem[];
+  loaded: boolean;
+}
+
+export interface ServerInfo {
+  version: string;
+  apiVersion: number;
+}
+
+const SUBSCRIPTION_INTERVAL = 1_000_000_000n;
+
+export class DaemonApi {
+  readonly config: Server;
+  readonly client: Client<typeof StartedService>;
+  private readonly bidirectionalTransport: Transport | undefined;
+  private readonly language: string;
+
+  readonly serviceStatus: StreamStore<ServiceStatusData>;
+  readonly status: StreamStore<StatusData>;
+  readonly groups: StreamStore<GroupsData>;
+  readonly clashMode: StreamStore<ClashModeData>;
+  readonly logs: StreamStore<LogsData>;
+  readonly connections: StreamStore<ConnectionsData>;
+  readonly outbounds: StreamStore<OutboundsData>;
+
+  private logSequence = 0;
+  private versionCache: ServerInfo | null = null;
+
+  constructor(config: Server, language: string, transport?: Transport) {
+    this.config = config;
+    this.language = language;
+    this.bidirectionalTransport = transport ? withLanguageHeader(transport, language) : undefined;
+    this.client = createClient(
+      StartedService,
+      this.bidirectionalTransport ??
+        createGrpcWebTransport({
+          baseUrl: serverConnectUrl(config.url),
+          interceptors: [
+            (next) => (request) => {
+              request.header.set("Accept-Language", language);
+              if (config.secret) {
+                request.header.set("Authorization", `Bearer ${config.secret}`);
+              }
+              return next(request);
+            },
+          ],
+        }),
+    );
+    this.serviceStatus = new StreamStore<ServiceStatusData>(
+      () => ({ status: null }),
+      async ({ signal, update }) => {
+        for await (const message of this.client.subscribeServiceStatus({}, { signal })) {
+          update((data) => ({ ...data, status: message }));
+        }
+      },
+    );
+
+    this.status = new StreamStore<StatusData>(
+      () => ({ current: null, uplinkHistory: [], downlinkHistory: [], history: [] }),
+      async ({ signal, update }) => {
+        let previousStatus = this.serviceStatus.getSnapshot().data.status?.status ?? null;
+        const unsubscribeServiceStatus = this.serviceStatus.subscribe(() => {
+          const nextStatus = this.serviceStatus.getSnapshot().data.status?.status ?? null;
+          if (shouldResetStatusHistory(previousStatus, nextStatus)) {
+            update((data) => ({
+              ...data,
+              uplinkHistory: [],
+              downlinkHistory: [],
+              history: [],
+            }));
+          }
+          previousStatus = nextStatus;
+        });
+        try {
+          for await (const message of this.client.subscribeStatus(
+            { interval: SUBSCRIPTION_INTERVAL },
+            { signal },
+          )) {
+            update((data) => ({
+              current: message,
+              uplinkHistory: appendHistory(data.uplinkHistory, Number(message.uplink)),
+              downlinkHistory: appendHistory(data.downlinkHistory, Number(message.downlink)),
+              history: appendStatusSample(data.history, {
+                at: Date.now(),
+                uplink: Number(message.uplink),
+                downlink: Number(message.downlink),
+                connections: message.connectionsIn + message.connectionsOut,
+                memory: Number(message.memory),
+              }),
+            }));
+          }
+        } finally {
+          unsubscribeServiceStatus();
+        }
+      },
+    );
+
+    const latencyHistoryKey = `group-latency-history:${config.id}`;
+    const latencyStampsKey = `group-latency-stamps:${config.id}`;
+    const initialLatencyHistory = loadLatencyHistory(latencyHistoryKey);
+    const latencyStamps = loadLatencyStamps(latencyStampsKey);
+    this.groups = new StreamStore<GroupsData>(
+      () => ({ groups: [], loaded: false, latencyHistory: initialLatencyHistory }),
+      async ({ signal, update }) => {
+        for await (const message of this.client.subscribeGroups({}, { signal })) {
+          update((data) => {
+            let history = data.latencyHistory;
+            let changed = false;
+            for (const group of message.group) {
+              for (const item of group.items) {
+                // A finished probe with delay 0 means "timed out". Dropping it
+                // left the health clock stuck on the last good sample, so a
+                // dead node stayed "healthy" and no outage was ever announced.
+                if (item.urlTestTime === 0n) {
+                  continue;
+                }
+                const stamp = `${item.urlTestTime}:${item.urlTestDelay}`;
+                if (latencyStamps.get(item.tag) === stamp) {
+                  continue;
+                }
+                latencyStamps.set(item.tag, stamp);
+                history = {
+                  ...history,
+                  [item.tag]: appendLatencySample(history[item.tag] ?? [], {
+                    at: Date.now(),
+                    delay: Number(item.urlTestDelay) > 0 ? Number(item.urlTestDelay) : 0,
+                  }),
+                };
+                changed = true;
+              }
+            }
+            if (changed) {
+              saveStoredJson(latencyHistoryKey, history);
+              saveStoredJson(latencyStampsKey, Object.fromEntries(latencyStamps));
+            }
+            return { groups: message.group, loaded: true, latencyHistory: history };
+          });
+        }
+      },
+    );
+
+    this.clashMode = new StreamStore<ClashModeData>(
+      () => ({ modeList: [], currentMode: "", loaded: false }),
+      async ({ signal, update }) => {
+        const initial = await this.client.getClashModeStatus({}, { signal });
+        update(() => ({
+          modeList: initial.modeList,
+          currentMode: initial.currentMode,
+          loaded: true,
+        }));
+        for await (const message of this.client.subscribeClashMode({}, { signal })) {
+          update((data) => ({ ...data, currentMode: message.mode }));
+        }
+      },
+    );
+
+    this.logs = new StreamStore<LogsData>(
+      () => ({ entries: [], defaultLevel: null }),
+      async ({ signal, update }) => {
+
+        let levelFetched = false;
+        const fetchDefaultLevel = () => {
+          const statusType = this.serviceStatus.getSnapshot().data.status?.status;
+          if (
+            levelFetched ||
+            (statusType !== ServiceStatus_Type.STARTING &&
+              statusType !== ServiceStatus_Type.STARTED)
+          ) {
+            return;
+          }
+          levelFetched = true;
+          void this.client.getDefaultLogLevel({}, { signal }).then(
+            (defaultLevel) => update((data) => ({ ...data, defaultLevel: defaultLevel.level })),
+            () => {
+              levelFetched = false;
+            },
+          );
+        };
+        const unsubscribeStatus = this.serviceStatus.subscribe(fetchDefaultLevel);
+        try {
+          for await (const message of this.client.subscribeLog({}, { signal })) {
+            if (message.reset) {
+              levelFetched = false;
+              fetchDefaultLevel();
+            }
+            update((data) => {
+              let entries = message.reset ? [] : data.entries;
+              const at = Date.now();
+              const appended = message.messages.map((logMessage) => ({
+                id: this.logSequence++,
+                level: logMessage.level,
+                message: logMessage.message,
+                at,
+              }));
+              entries = entries.concat(appended);
+              if (entries.length > LOG_MAX_ENTRIES) {
+                entries = entries.slice(entries.length - LOG_MAX_ENTRIES);
+              }
+              return { ...data, entries };
+            });
+          }
+        } finally {
+          unsubscribeStatus();
+        }
+      },
+    );
+
+    this.connections = new StreamStore<ConnectionsData>(
+      () => ({ rows: new Map(), loaded: false }),
+      async ({ signal, update }) => {
+        for await (const message of this.client.subscribeConnections(
+          { interval: SUBSCRIPTION_INTERVAL },
+          { signal },
+        )) {
+          update((data) => {
+            const rows = message.reset ? new Map<string, ConnectionRow>() : new Map(data.rows);
+            for (const event of message.events) {
+              switch (event.type) {
+                case ConnectionEventType.CONNECTION_EVENT_NEW: {
+                  if (!event.connection) {
+                    break;
+                  }
+                  rows.set(event.id, {
+                    connection: event.connection,
+                    uplinkRate: 0,
+                    downlinkRate: 0,
+                    uplinkTotal: event.connection.uplinkTotal,
+                    downlinkTotal: event.connection.downlinkTotal,
+                    closedAt:
+                      event.connection.closedAt > 0n ? Number(event.connection.closedAt) : null,
+                  });
+                  break;
+                }
+                case ConnectionEventType.CONNECTION_EVENT_UPDATE: {
+                  const row = rows.get(event.id);
+                  if (!row) {
+                    break;
+                  }
+                  rows.set(event.id, {
+                    ...row,
+                    uplinkRate: Number(event.uplinkDelta),
+                    downlinkRate: Number(event.downlinkDelta),
+                    uplinkTotal: row.uplinkTotal + event.uplinkDelta,
+                    downlinkTotal: row.downlinkTotal + event.downlinkDelta,
+                  });
+                  break;
+                }
+                case ConnectionEventType.CONNECTION_EVENT_CLOSED: {
+                  const row = rows.get(event.id);
+                  const closedAt = event.closedAt > 0n ? Number(event.closedAt) : Date.now();
+                  if (event.connection) {
+                    rows.set(event.id, {
+                      connection: event.connection,
+                      uplinkRate: 0,
+                      downlinkRate: 0,
+                      uplinkTotal: event.connection.uplinkTotal,
+                      downlinkTotal: event.connection.downlinkTotal,
+                      closedAt,
+                    });
+                  } else if (row) {
+                    rows.set(event.id, {
+                      ...row,
+                      uplinkRate: 0,
+                      downlinkRate: 0,
+                      closedAt,
+                    });
+                  }
+                  break;
+                }
+              }
+            }
+            pruneClosedRows(rows);
+            return { rows, loaded: true };
+          });
+        }
+      },
+      true,
+    );
+
+    this.outbounds = new StreamStore<OutboundsData>(
+      () => ({ outbounds: [], loaded: false }),
+      async ({ signal, update }) => {
+        for await (const message of this.client.subscribeOutbounds({}, { signal })) {
+          update(() => ({ outbounds: message.outbounds, loaded: true }));
+        }
+      },
+    );
+  }
+
+  openBidirectionalStream<I extends DescMessage, O extends DescMessage>(
+    method: DescMethodBiDiStreaming<I, O>,
+    handlers: BidirectionalStreamHandlers<O>,
+  ): BidirectionalStream<I> {
+    return openBidirectionalStream(
+      this.config,
+      this.language,
+      method,
+      handlers,
+      this.bidirectionalTransport,
+    );
+  }
+
+  retryNow(): void {
+    this.serviceStatus.retryNow();
+    this.status.retryNow();
+    this.groups.retryNow();
+    this.clashMode.retryNow();
+    this.logs.retryNow();
+    this.connections.retryNow();
+    this.outbounds.retryNow();
+  }
+
+  reconnectNow(): void {
+    this.serviceStatus.reconnectNow();
+    this.status.reconnectNow();
+    this.groups.reconnectNow();
+    this.clashMode.reconnectNow();
+    this.logs.reconnectNow();
+    this.connections.reconnectNow();
+    this.outbounds.reconnectNow();
+  }
+
+  async urlTest(outboundTag: string): Promise<void> {
+    await this.client.uRLTest({ outboundTag });
+  }
+
+  async selectOutbound(groupTag: string, outboundTag: string): Promise<void> {
+    await this.client.selectOutbound({ groupTag, outboundTag });
+  }
+
+  async setGroupExpand(groupTag: string, isExpand: boolean): Promise<void> {
+    await this.client.setGroupExpand({ groupTag, isExpand });
+  }
+
+  async setClashMode(mode: string): Promise<void> {
+    await this.client.setClashMode({ mode });
+  }
+
+  async closeConnection(id: string): Promise<void> {
+    await this.client.closeConnection({ id });
+  }
+
+  async closeAllConnections(): Promise<void> {
+    await this.client.closeAllConnections({});
+  }
+
+  clearConnectionHistory(): void {
+    this.connections.mutate((data) => ({
+      ...data,
+      rows: withoutClosedConnectionRows(data.rows),
+    }));
+  }
+
+  async clearLogs(): Promise<void> {
+    await this.client.clearLogs({});
+  }
+
+  async serverInfo(): Promise<ServerInfo> {
+    if (!this.versionCache) {
+      const response = await this.client.getVersion({});
+      this.versionCache = { version: response.version, apiVersion: response.apiVersion };
+    }
+    return this.versionCache;
+  }
+
+  async getStartedAt(): Promise<number> {
+    const response = await this.client.getStartedAt({});
+    return Number(response.startedAt);
+  }
+
+  async getDeprecatedWarnings(): Promise<DeprecatedWarning[]> {
+    const response = await this.client.getDeprecatedWarnings({});
+    return response.warnings;
+  }
+}
+
+function withLanguageHeader(transport: Transport, language: string): Transport {
+  const addLanguage = (header: HeadersInit | undefined) => {
+    const result = new Headers(header);
+    result.set("Accept-Language", language);
+    return result;
+  };
+  return {
+    unary: (method, signal, timeoutMs, header, input, contextValues) =>
+      transport.unary(method, signal, timeoutMs, addLanguage(header), input, contextValues),
+    stream: (method, signal, timeoutMs, header, input, contextValues) =>
+      transport.stream(method, signal, timeoutMs, addLanguage(header), input, contextValues),
+  };
+}
+
+function appendHistory(history: number[], value: number): number[] {
+  const next = history.concat(value);
+  if (next.length > STATUS_HISTORY_LENGTH) {
+    return next.slice(next.length - STATUS_HISTORY_LENGTH);
+  }
+  return next;
+}
+
+export function shouldResetStatusHistory(
+  previous: ServiceStatus_Type | null,
+  next: ServiceStatus_Type | null,
+): boolean {
+  return next === ServiceStatus_Type.STARTING && previous !== ServiceStatus_Type.STARTING;
+}
+
+function appendStatusSample(
+  history: StatusHistorySample[],
+  sample: StatusHistorySample,
+): StatusHistorySample[] {
+  const next = history.concat(sample);
+  if (next.length > STATUS_SAMPLE_HISTORY_LENGTH) {
+    return next.slice(next.length - STATUS_SAMPLE_HISTORY_LENGTH);
+  }
+  return next;
+}
+
+function loadLatencyHistory(storageKey: string): Record<string, LatencySample[]> {
+  const value = loadStoredJson(storageKey);
+  if (typeof value !== "object" || value === null) {
+    return {};
+  }
+  const result: Record<string, LatencySample[]> = {};
+  for (const [tag, samples] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(samples)) {
+      continue;
+    }
+    const valid = samples.filter(
+      (sample): sample is LatencySample =>
+        typeof sample === "object" &&
+        sample !== null &&
+        typeof (sample as LatencySample).at === "number" &&
+        typeof (sample as LatencySample).delay === "number",
+    );
+    if (valid.length > 0) {
+      result[tag] = valid.slice(-LATENCY_HISTORY_LIMIT);
+    }
+  }
+  return result;
+}
+
+function loadLatencyStamps(storageKey: string): Map<string, string> {
+  const value = loadStoredJson(storageKey);
+  if (typeof value !== "object" || value === null) {
+    return new Map();
+  }
+  return new Map(
+    Object.entries(value as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+}
+
+function pruneClosedRows(rows: Map<string, ConnectionRow>) {
+  let closedCount = 0;
+  for (const row of rows.values()) {
+    if (row.closedAt !== null) {
+      closedCount += 1;
+    }
+  }
+  if (closedCount <= CLOSED_CONNECTIONS_MAX) {
+    return;
+  }
+  const closedRows: { id: string; closedAt: number }[] = [];
+  for (const [id, row] of rows) {
+    if (row.closedAt !== null) {
+      closedRows.push({ id, closedAt: row.closedAt });
+    }
+  }
+  closedRows.sort((left, right) => left.closedAt - right.closedAt);
+  for (let i = 0; i < closedRows.length - CLOSED_CONNECTIONS_MAX; i++) {
+    rows.delete(closedRows[i].id);
+  }
+}

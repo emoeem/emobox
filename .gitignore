@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+src/gen/
+*.local
+*.tsbuildinfo
+.DS_Store
+/CLAUDE.md
+/.claude/
+/.workbuddy/
+# local test token / temp files
+.test-token
+
+# Local review artifacts and security-scan session state
+/_review/
+/.mimosa/
+
+# ZCode session artifacts
+/.zcode/
+
+# Go backend build artifact
+/backend/sing-box-panel
